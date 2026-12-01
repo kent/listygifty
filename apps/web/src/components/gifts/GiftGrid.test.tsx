@@ -36,7 +36,7 @@ vi.mock("./MobileGiftCard", () => ({
 }));
 vi.mock("./NewGiftDialog", () => ({
   NewGiftDialog: ({ onGiftCreated }: { onGiftCreated: (gift: Gift) => void }) => (
-    <button onClick={() => onGiftCreated({ id: nextId++, position: 0 } as Gift)}>Save gift</button>
+    <button onClick={() => onGiftCreated({ id: nextId++, position: 0, recipients: [] } as unknown as Gift)}>Save gift</button>
   ),
 }));
 vi.mock("@/lib/analytics", () => ({ captureWebEvent: vi.fn() }));
@@ -69,8 +69,8 @@ describe("gift capture list refresh", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save gift" }));
     fireEvent.click(screen.getByRole("button", { name: "Save gift" }));
     expect(screen.getByTestId("gift-ids").textContent).toBe("2,1");
-    await act(async () => newer.resolve([{ id: 2, holiday_id: 1, position: 0 }, { id: 1, holiday_id: 1, position: 1 }] as Gift[]));
-    await act(async () => older.resolve([{ id: 1, holiday_id: 1, position: 0 }] as Gift[]));
+    await act(async () => newer.resolve([{ id: 2, holiday_id: 1, position: 0, recipients: [] }, { id: 1, holiday_id: 1, position: 1, recipients: [] }] as unknown as Gift[]));
+    await act(async () => older.resolve([{ id: 1, holiday_id: 1, position: 0, recipients: [] }] as unknown as Gift[]));
     expect(screen.getByTestId("gift-ids").textContent).toBe("2,1");
   });
 });
@@ -82,9 +82,9 @@ it.each(["desktop", "mobile"])("focuses the requested gift on %s even when two g
   });
   try {
     const gifts = [
-      { id: 1, holiday_id: 1, position: 0, name: "Puzzle" },
-      { id: 2, holiday_id: 1, position: 1, name: "Puzzle" },
-    ] as Gift[];
+      { id: 1, holiday_id: 1, position: 0, name: "Puzzle", recipients: [] },
+      { id: 2, holiday_id: 1, position: 1, name: "Puzzle", recipients: [] },
+    ] as unknown as Gift[];
     render(
       <GiftGrid gifts={gifts} allGifts={gifts} linkedGiftId={2} people={[]} statuses={[]} holidays={[]}
         addresses={[]} showAddresses={false} onGiftsChange={() => {}} onPeopleChange={() => {}} />

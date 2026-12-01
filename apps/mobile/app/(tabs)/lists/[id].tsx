@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { GiftItem } from "@/components/GiftItem";
+import { PersonFilterChips } from "@/components/PersonFilterChips";
 import { ScreenLoader } from "@/components/ScreenLoader";
 import { InlineError } from "@/components/InlineError";
 import { FloatingActionButton } from "@/components/FloatingActionButton";
@@ -159,6 +160,25 @@ export default function GiftsScreen() {
           </View>
         ) : null}
       </View>
+
+      {controller.personChips.length > 0 ? (
+        <View style={{ paddingBottom: 8, gap: 6 }}>
+          <PersonFilterChips
+            chips={controller.personChips}
+            totalCount={controller.giftCount}
+            selected={controller.personFilter}
+            onSelect={controller.selectPerson}
+          />
+          {controller.selectedPersonSummary ? (
+            <Text
+              accessibilityRole="summary"
+              style={{ color: colors.textTertiary, fontSize: 13, paddingHorizontal: 16 }}
+            >
+              {controller.selectedPersonSummary}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
 
       {controller.error ? (
         <InlineError message={controller.error} onRetry={controller.retryLoad} margin={16} />

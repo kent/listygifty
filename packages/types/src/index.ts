@@ -605,6 +605,146 @@ export function giftMatchesSearch(gift: Gift, search: string): boolean {
 }
 
 // =============================================================================
+// Gift List Person Chips
+// =============================================================================
+
+export const UNASSIGNED_PERSON_FILTER = "none" as const;
+
+/** `null` shows everyone, a number is a person id, "none" is gifts with no recipient. */
+export type GiftPersonFilter = number | typeof UNASSIGNED_PERSON_FILTER | null;
+
+export interface GiftPersonChip {
+  key: number | typeof UNASSIGNED_PERSON_FILTER;
+  name: string;
+  initials: string;
+  count: number;
+  /** Sum of the costs that are set. A gift for several people counts for each of them. */
+  totalCost: number;
+  pricedGiftCount: number;
+  minCost: number | null;
+  maxCost: number | null;
+}
+
+export const UNASSIGNED_PERSON_LABEL = "No one yet";
+
+export function getPersonInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    return "?";
+  }
+  const first = words[0][0];
+  const last = words.length > 1 ? words[words.length - 1][0] : "";
+  return (first + last).toUpperCase();
+}
+
+/**
+ * One chip per person with gifts on the list, most gifts first and ties by name.
+ * "No one yet" (gifts with no recipient) always comes last.
+ */
+export function buildGiftPersonChips(gifts: Gift[]): GiftPersonChip[] {
+  const byPerson = new Map<number | typeof UNASSIGNED_PERSON_FILTER, GiftPersonChip>();
+
+  const add = (
+    key: GiftPersonChip["key"],
+    name: string,
+    initials: string,
+    cost: number | null
+  ) => {
+    const chip = byPerson.get(key) ?? {
+      key,
+      name,
+      initials,
+      count: 0,
+      totalCost: 0,
+      pricedGiftCount: 0,
+      minCost: null,
+      maxCost: null,
+    };
+    chip.count += 1;
+    if (cost !== null) {
+      chip.totalCost += cost;
+      chip.pricedGiftCount += 1;
+      chip.minCost = chip.minCost === null ? cost : Math.min(chip.minCost, cost);
+      chip.maxCost = chip.maxCost === null ? cost : Math.max(chip.maxCost, cost);
+    }
+    byPerson.set(key, chip);
+  };
+
+  for (const gift of gifts) {
+    const cost = parseGiftCost(gift.cost);
+    const recipients = [...new Map(gift.recipients.map((person) => [person.id, person])).values()];
+    if (recipients.length === 0) {
+      add(UNASSIGNED_PERSON_FILTER, UNASSIGNED_PERSON_LABEL, "?", cost);
+    }
+    for (const person of recipients) {
+      add(person.id, person.name, getPersonInitials(person.name), cost);
+    }
+  }
+
+  const unassigned = byPerson.get(UNASSIGNED_PERSON_FILTER);
+  byPerson.delete(UNASSIGNED_PERSON_FILTER);
+
+  const people = [...byPerson.values()].sort(
+    (left, right) =>
+      right.count - left.count ||
+      left.name.localeCompare(right.name) ||
+      Number(left.key) - Number(right.key)
+  );
+
+  return unassigned ? [...people, unassigned] : people;
+}
+
+/** Falls back to everyone when the chosen person no longer has gifts on the list. */
+export function resolveGiftPersonFilter(
+  chips: GiftPersonChip[],
+  filter: GiftPersonFilter
+): GiftPersonFilter {
+  return filter !== null && chips.some((chip) => chip.key === filter) ? filter : null;
+}
+
+export function filterGiftsByPerson<T extends Gift>(gifts: T[], filter: GiftPersonFilter): T[] {
+  if (filter === null) {
+    return gifts;
+  }
+  if (filter === UNASSIGNED_PERSON_FILTER) {
+    return gifts.filter((gift) => gift.recipients.length === 0);
+  }
+  return gifts.filter((gift) => gift.recipients.some((person) => person.id === filter));
+}
+
+/**
+ * Orders gifts by their top-ranked recipient so the list scans person by person,
+ * keeping the existing order within each person. Gifts with no recipient go last.
+ */
+export function sortGiftsByPerson<T extends Gift>(gifts: T[], chips: GiftPersonChip[]): T[] {
+  const rank = new Map(chips.map((chip, index) => [chip.key, index]));
+  const rankOf = (gift: T) =>
+    gift.recipients.length === 0
+      ? chips.length
+      : Math.min(...gift.recipients.map((person) => rank.get(person.id) ?? chips.length));
+
+  return gifts
+    .map((gift, index) => ({ gift, index, rank: rankOf(gift) }))
+    .sort((left, right) => left.rank - right.rank || left.index - right.index)
+    .map((entry) => entry.gift);
+}
+
+/** "3 gifts · $60.00 total · $10.00-$30.00 each", dropping the price parts when no gift has a cost. */
+export function formatGiftPersonSummary(
+  chip: Pick<GiftPersonChip, "count" | "totalCost" | "pricedGiftCount" | "minCost" | "maxCost">,
+  formatMoney: (value: number) => string
+): string {
+  const parts = [`${chip.count} ${chip.count === 1 ? "gift" : "gifts"}`];
+  if (chip.pricedGiftCount > 0) {
+    parts.push(`${formatMoney(chip.totalCost)} total`);
+  }
+  if (chip.pricedGiftCount > 1 && chip.minCost !== chip.maxCost) {
+    parts.push(`${formatMoney(chip.minCost ?? 0)}-${formatMoney(chip.maxCost ?? 0)} each`);
+  }
+  return parts.join(" · ");
+}
+
+// =============================================================================
 // People Summary Helpers
 // =============================================================================
 

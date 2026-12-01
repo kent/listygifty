@@ -7,7 +7,7 @@ import { useRouter, useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/auth-context";
 import { useWorkspace } from "@/contexts/workspace-context";
-import { useGiftFilters } from "@/hooks";
+import { useGiftFilters, useSessionPersonFilter } from "@/hooks";
 import { holidaysService, giftsService, peopleService, giftStatusesService, workspacesService, exportsService } from "@/services";
 import { signInUrlForCurrentPage } from "@/lib/sign-in-redirect";
 import { captureWebEvent } from "@/lib/analytics";
@@ -98,9 +98,16 @@ export default function HolidayDetailPage() {
     activeFilterCount,
   } = useGiftFilters(gifts);
 
+  const [personFilter, setPersonFilter] = useSessionPersonFilter(holidayId);
+
+  const clearAllFilters = useCallback(() => {
+    clearFilters();
+    setPersonFilter(null);
+  }, [clearFilters, setPersonFilter]);
+
   useEffect(() => {
-    if (linkedGiftId !== undefined) clearFilters();
-  }, [linkedGiftId, clearFilters]);
+    if (linkedGiftId !== undefined) clearAllFilters();
+  }, [linkedGiftId, clearAllFilters]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -494,8 +501,10 @@ export default function HolidayDetailPage() {
                 linkedGiftId={linkedGiftId}
                 onGiftsChange={setGifts}
                 onPeopleChange={setPeople}
-                hasActiveFilters={hasActiveFilters}
-                onClearFilters={clearFilters}
+                hasActiveFilters={hasActiveFilters || personFilter !== null}
+                onClearFilters={clearAllFilters}
+                personFilter={personFilter}
+                onPersonFilterChange={setPersonFilter}
               />
             </TabsContent>
             <TabsContent value="stats">
