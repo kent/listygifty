@@ -50,7 +50,20 @@ import { giftsService } from "@/services";
 import { NewGiftDialog } from "./NewGiftDialog";
 import { captureWebEvent } from "@/lib/analytics";
 import { toast } from "sonner";
-import type { Gift, Person, GiftStatus, Holiday, CreateGiftRequest, Address } from "@niftygifty/types";
+import {
+  buildGiftPersonChips,
+  filterGiftsByPerson,
+  resolveGiftPersonFilter,
+  sortGiftsByPerson,
+  type Gift,
+  type Person,
+  type GiftStatus,
+  type Holiday,
+  type CreateGiftRequest,
+  type Address,
+  type GiftPersonFilter,
+} from "@niftygifty/types";
+import { GiftPersonChips } from "./GiftPersonChips";
 
 type GiftUpdatePayload = Partial<CreateGiftRequest["gift"]>;
 type GiftUpdateOptions = { source?: string };
@@ -71,6 +84,9 @@ interface GiftGridProps {
   onPeopleChange: (people: Person[]) => void;
   hasActiveFilters?: boolean;
   onClearFilters?: () => void;
+  /** The person chip row and the filter it controls. */
+  personFilter?: GiftPersonFilter;
+  onPersonFilterChange?: (filter: GiftPersonFilter) => void;
 }
 
 export function GiftGrid({
@@ -88,6 +104,8 @@ export function GiftGrid({
   onPeopleChange,
   hasActiveFilters = false,
   onClearFilters,
+  personFilter = null,
+  onPersonFilterChange,
 }: GiftGridProps) {
   const [localState, setLocalState] = useState<Record<number, { _isNew?: boolean; _isSaving?: boolean }>>({});
   const [isPending, startTransition] = useTransition();
@@ -142,10 +160,14 @@ export function GiftGrid({
     [displayGifts]
   );
   
-  const gifts: LocalGift[] = sortedGifts.map((g) => ({
+  const personChips = useMemo(() => buildGiftPersonChips(allGifts), [allGifts]);
+  const activePersonFilter = resolveGiftPersonFilter(personChips, personFilter);
+
+  const gifts: LocalGift[] = filterGiftsByPerson(sortedGifts, activePersonFilter).map((g) => ({
     ...g,
     ...localState[g.id],
   }));
+  const cardGifts = activePersonFilter === null ? sortGiftsByPerson(gifts, personChips) : gifts;
 
   const giftIds = useMemo(() => gifts.map((g) => g.id), [gifts]);
 
@@ -566,13 +588,21 @@ export function GiftGrid({
       </DndContext>
 
       {/* Mobile card view */}
+      {onPersonFilterChange && personChips.length > 0 && (
+        <GiftPersonChips
+          chips={personChips}
+          totalCount={allGifts.length}
+          selected={activePersonFilter}
+          onSelect={onPersonFilterChange}
+        />
+      )}
       <div className="md:hidden space-y-3 pb-20">
-        {gifts.length === 0 ? (
+        {cardGifts.length === 0 ? (
           <div className="rounded-lg border border-border/50 bg-card/50 p-8 text-center">
             <p className="text-muted-foreground">No gifts yet. Tap + to add one.</p>
           </div>
         ) : (
-          gifts.map((gift) => (
+          cardGifts.map((gift) => (
             <MobileGiftCard
               key={gift.id}
               gift={gift}

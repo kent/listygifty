@@ -3,9 +3,20 @@ import { Alert, Share } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { summarizeGifts, type GiftNotificationSetting } from "@niftygifty/types";
+import {
+  buildGiftPersonChips,
+  filterGiftsByPerson,
+  formatGiftPersonSummary,
+  resolveGiftPersonFilter,
+  sortGiftsByPerson,
+  summarizeGifts,
+  type GiftNotificationSetting,
+  type GiftPersonFilter,
+} from "@niftygifty/types";
 import type { GiftListSettingsPage } from "@/components/GiftListSettingsSheet";
 import { useAnalytics } from "@/lib/analytics";
+import { formatCurrency } from "@/lib/formatters";
+import { getSessionPersonFilter, setSessionPersonFilter } from "@/lib/gift-person-filter-session";
 import { haptics } from "@/lib/haptics";
 import { scheduleGiftListReminder } from "@/lib/notifications";
 import { getMerchantLabel } from "@/lib/url";
@@ -134,6 +145,9 @@ export function useGiftListDetailController() {
 
   const [search, setSearch] = useState("");
   const [selectedStatusIds, setSelectedStatusIds] = useState<number[]>([]);
+  const [personFilter, setPersonFilter] = useState<GiftPersonFilter>(() =>
+    getSessionPersonFilter(holidayId)
+  );
   const [showFilters, setShowFilters] = useState(false);
   const [settingsPage, setSettingsPage] = useState<GiftListSettingsPage | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -170,19 +184,29 @@ export function useGiftListDetailController() {
   });
 
   const holiday = resource.data.holiday;
-  const filteredGifts = useMemo(
-    () =>
-      filterGifts(resource.data.gifts, {
-        search: deferredSearch,
-        statusIds: selectedStatusIds,
-      }),
-    [deferredSearch, resource.data.gifts, selectedStatusIds]
-  );
+  const personChips = useMemo(() => buildGiftPersonChips(resource.data.gifts), [resource.data.gifts]);
+  const activePersonFilter = resolveGiftPersonFilter(personChips, personFilter);
+  const filteredGifts = useMemo(() => {
+    const matching = filterGifts(resource.data.gifts, {
+      search: deferredSearch,
+      statusIds: selectedStatusIds,
+    });
+    return activePersonFilter === null
+      ? sortGiftsByPerson(matching, personChips)
+      : filterGiftsByPerson(matching, activePersonFilter);
+  }, [activePersonFilter, deferredSearch, personChips, resource.data.gifts, selectedStatusIds]);
+  const selectedPersonSummary = useMemo(() => {
+    const chip = personChips.find((candidate) => candidate.key === activePersonFilter);
+    return chip
+      ? `${chip.name}: ${formatGiftPersonSummary(chip, (value) => formatCurrency(value) ?? "")}`
+      : null;
+  }, [activePersonFilter, personChips]);
   const giftSummary = useMemo(
     () => summarizeGifts(resource.data.gifts, resource.data.statuses),
     [resource.data.gifts, resource.data.statuses]
   );
-  const hasActiveFilters = selectedStatusIds.length > 0 || search.trim().length > 0;
+  const hasActiveFilters =
+    selectedStatusIds.length > 0 || search.trim().length > 0 || activePersonFilter !== null;
   const error = !isValidHolidayId ? "Invalid list ID" : resource.error;
 
   const loadShareData = useCallback(async () => {
@@ -208,12 +232,29 @@ export function useGiftListDetailController() {
     }
   }, [holiday, holidays]);
 
+  const changePersonFilter = useCallback(
+    (next: GiftPersonFilter) => {
+      setPersonFilter(next);
+      setSessionPersonFilter(holidayId, next);
+    },
+    [holidayId]
+  );
+
+  const selectPerson = useCallback(
+    async (next: GiftPersonFilter) => {
+      await haptics.selection();
+      changePersonFilter(next);
+    },
+    [changePersonFilter]
+  );
+
   const openAddGift = useCallback(() => {
     if (!isValidHolidayId) {
       return;
     }
 
     if (hasActiveFilters) {
+      changePersonFilter(null);
       setSelectedStatusIds([]);
       setSearch("");
       setShowFilters(false);
@@ -223,7 +264,7 @@ export function useGiftListDetailController() {
       pathname: "/(tabs)/lists/gifts/new",
       params: { holiday_id: holidayId.toString() },
     });
-  }, [hasActiveFilters, holidayId, isValidHolidayId, router]);
+  }, [changePersonFilter, hasActiveFilters, holidayId, isValidHolidayId, router]);
 
   const openGift = useCallback(
     (giftId: number) => {
@@ -462,9 +503,10 @@ export function useGiftListDetailController() {
 
   const clearFilters = useCallback(async () => {
     await haptics.selection();
+    changePersonFilter(null);
     setSelectedStatusIds([]);
     setSearch("");
-  }, []);
+  }, [changePersonFilter]);
 
   return {
     clearFilters,
@@ -473,6 +515,7 @@ export function useGiftListDetailController() {
     error,
     filteredGifts,
     getNextStatusForGift,
+    giftCount: resource.data.gifts.length,
     giftSummary,
     handleAdvanceGiftStatus: advanceGiftStatus,
     handleDeleteGift: deleteGift,
@@ -491,6 +534,8 @@ export function useGiftListDetailController() {
     openSettings,
     openSharing,
     openStats,
+    personChips,
+    personFilter: activePersonFilter,
     refreshShareData: () => {
       void loadShareData();
     },
@@ -500,8 +545,10 @@ export function useGiftListDetailController() {
     savingGiftEmails,
     retryLoad: resource.reload,
     search,
+    selectedPersonSummary,
     selectedStatusIds,
     schedulingReminder,
+    selectPerson,
     setSearch,
     setShowFilters,
     settingsPage,
