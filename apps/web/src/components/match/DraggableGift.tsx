@@ -70,7 +70,7 @@ export function DraggableGift({
         className="flex flex-1 min-w-0 items-center gap-2 text-left rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {isGroup && <Layers className="h-4 w-4 text-fuchsia-700 dark:text-fuchsia-400 flex-shrink-0" />}
-        <span className="text-foreground font-medium truncate flex-1">{item.name}</span>
+        <span className="text-foreground font-medium line-clamp-2 break-words flex-1 min-w-0">{item.name}</span>
         {Number.isFinite(item.cost) && (
           <span className="text-muted-foreground text-sm flex-shrink-0">
             ${Number(item.cost).toFixed(0)}

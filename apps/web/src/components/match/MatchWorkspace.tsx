@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, type CSSProperties } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -425,10 +425,11 @@ export function MatchWorkspace({
     return map;
   }, [slots, selectedPersonIds, giftsById, groupingsById]);
 
-  const columns = { gridTemplateColumns: `repeat(${selectedPersonIds.length}, minmax(160px, 1fr))` };
+  const columns = { "--match-cols": selectedPersonIds.length } as CSSProperties;
 
   return (
     <DndContext
+      id="match-workspace"
       sensors={sensors}
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
@@ -511,7 +512,7 @@ export function MatchWorkspace({
               aria-labelledby="match-how-to"
               className="rounded-lg border border-violet-500/30 bg-violet-500/5 px-4 py-3 text-sm text-muted-foreground"
             >
-              <h2 id="match-how-to" className="font-medium text-foreground">How matching works</h2>
+              <p id="match-how-to" className="font-medium text-foreground">How matching works</p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-5">
                 <li>Each column is one person. Put similar gifts in the same row to keep things even.</li>
                 <li>Tap a gift under Available Gifts, then tap a row in that person&apos;s column. On a computer you can drag it there instead.</li>
@@ -521,23 +522,26 @@ export function MatchWorkspace({
 
             {/* Matching Grid */}
             <div className="-m-1 overflow-x-auto p-1">
-              <div className="grid gap-4" style={columns}>
+              <div
+                className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(var(--match-cols),minmax(140px,1fr))]"
+                style={columns}
+              >
                 {selectedPeople.map(person => {
                   const personTotal = totals.get(person.id);
                   const canPlace = pickedItem?.personId === person.id;
                   return (
                     <Card key={person.id} className="border-border">
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-lg text-foreground flex items-center justify-between gap-2">
+                      <CardHeader className="pb-2 px-3 sm:px-6">
+                        <CardTitle className="text-lg text-foreground flex flex-wrap items-baseline justify-between gap-x-2">
                           <span className="truncate">{person.name}</span>
                           {personTotal && (
                             <span className="text-sm font-normal text-muted-foreground flex-shrink-0">
-                              {personTotal.count} gifts • ${personTotal.value.toFixed(0)}
+                              {personTotal.count} gift{personTotal.count !== 1 ? "s" : ""} • ${personTotal.value.toFixed(0)}
                             </span>
                           )}
                         </CardTitle>
                       </CardHeader>
-                      <CardContent className="space-y-2">
+                      <CardContent className="space-y-2 px-3 sm:px-6">
                         {Array.from({ length: rowCount }).map((_, rowIndex) => {
                           const slot = slots.find(s => s.person_id === person.id && s.row_index === rowIndex);
                           return (
@@ -579,9 +583,13 @@ export function MatchWorkspace({
                   Available Gifts
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="px-3 sm:px-6">
+                {/* Stacked on phones, since only the rows above need to sit side by side. */}
                 <div className="-m-1 overflow-x-auto p-1">
-                  <div className="grid gap-4" style={columns}>
+                  <div
+                    className="grid gap-4 sm:[grid-template-columns:repeat(var(--match-cols),minmax(160px,1fr))]"
+                    style={columns}
+                  >
                     {selectedPeople.map(person => {
                       const unplaced = unplacedItemsByPerson.get(person.id) || [];
                       return (
