@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
   pointerWithin,
   rectIntersection,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type DragStartEvent,
@@ -32,19 +33,38 @@ import { DroppableSlot } from "./DroppableSlot";
 import { GroupManageModal } from "./GroupManageModal";
 import { SharedGiftEditDialog } from "./SharedGiftEditDialog";
 import { AddGiftForPersonDialog } from "./AddGiftForPersonDialog";
+import { combineItems, placeItem, toSlotPayload, type MatchDisplayItem } from "./match-slots";
+
+export type { MatchDisplayItem } from "./match-slots";
 
 const MAX_PEOPLE = 4;
 const MAX_ROWS = 10;
+const UNDO_MS = 10_000;
 
-export type MatchDisplayItem = {
-  id: string; // dnd id (gift-<id> or group-<id>)
-  kind: "gift" | "group";
-  personId: number;
-  name: string;
-  cost: number;
-  giftIds: number[];
-  groupId?: string;
-};
+// Drop where the finger or cursor is. Keyboard drags have no pointer, so they use the dragged card.
+const collisionDetection: CollisionDetection = (args) =>
+  args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
+
+function giftCost(gift: Gift | undefined) {
+  return gift?.cost ? parseFloat(gift.cost) : 0;
+}
+
+function giftItem(gift: Gift, personId: number): MatchDisplayItem {
+  return { id: `gift-${gift.id}`, kind: "gift", personId, name: gift.name, cost: giftCost(gift), giftIds: [gift.id] };
+}
+
+function groupItem(group: MatchGrouping, personId: number, giftsById: Map<number, Gift>): MatchDisplayItem {
+  const members = group.gift_ids.map((id) => giftsById.get(id)).filter((g): g is Gift => !!g);
+  return {
+    id: `group-${group.id}`,
+    groupId: group.id,
+    kind: "group",
+    personId,
+    name: group.label || members.map((g) => g.name).join(" + "),
+    cost: members.reduce((sum, g) => sum + giftCost(g), 0),
+    giftIds: group.gift_ids,
+  };
+}
 
 interface MatchWorkspaceProps {
   holidayId: number;
@@ -73,6 +93,7 @@ export function MatchWorkspace({
   const [slots, setSlots] = useState<MatchSlot[]>(arrangement?.slots || []);
   const [groupings, setGroupings] = useState<MatchGrouping[]>(arrangement?.groupings || []);
   const [activeItem, setActiveItem] = useState<MatchDisplayItem | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [rowCount, setRowCount] = useState(() => {
     if (!arrangement?.slots?.length) return 3;
@@ -83,26 +104,20 @@ export function MatchWorkspace({
   const [editingSharedGift, setEditingSharedGift] = useState<Gift | null>(null);
   const [addGiftForPerson, setAddGiftForPerson] = useState<Person | null>(null);
 
+  const arrangementId = useRef<number | null>(arrangement?.id ?? null);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const saveSeq = useRef(0);
+  const undoToast = useRef<string | number | null>(null);
+
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    // Press and hold to drag on touch screens, so a swipe across a gift still scrolls the page.
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
     useSensor(KeyboardSensor)
   );
 
-  // Custom collision detection that prioritizes combine targets over slots
-  const collisionDetection: CollisionDetection = useCallback((args) => {
-    // First check pointerWithin for precise detection
-    const pointerCollisions = pointerWithin(args);
-    
-    // If we have a combine target in the collisions, prioritize it
-    const combineCollision = pointerCollisions.find(c => String(c.id).startsWith("combine-"));
-    if (combineCollision) {
-      return [combineCollision];
-    }
-    
-    // Fall back to rectIntersection for slots
-    const rectCollisions = rectIntersection(args);
-    return rectCollisions.length > 0 ? rectCollisions : pointerCollisions;
-  }, []);
+  const giftsById = useMemo(() => new Map(gifts.map(g => [g.id, g])), [gifts]);
+  const peopleById = useMemo(() => new Map(people.map(p => [p.id, p])), [people]);
 
   const selectedPeople = useMemo(
     () => people.filter(p => selectedPersonIds.includes(p.id)),
@@ -117,72 +132,34 @@ export function MatchWorkspace({
     selectedPersonIds.forEach(pid => map.set(pid, []));
 
     gifts.forEach(g => {
-      const recipientIds = g.recipients.map(r => r.id);
-      const selectedRecipients = recipientIds.filter(id => selectedSet.has(id));
+      const selectedRecipients = g.recipients.map(r => r.id).filter(id => selectedSet.has(id));
       if (selectedRecipients.length >= 2) {
-        // Shared gift - goes to shared section
         shared.push(g);
       } else if (selectedRecipients.length === 1) {
-        // Single recipient - goes to that person's column
-        const list = map.get(selectedRecipients[0]);
-        if (list) list.push(g);
+        map.get(selectedRecipients[0])?.push(g);
       }
     });
 
     return { sharedGifts: shared, giftsByPerson: map };
   }, [gifts, selectedPersonIds]);
 
-  const groupingsById = useMemo(() => {
-    const map = new Map<string, MatchGrouping>();
-    groupings.forEach(g => map.set(g.id, g));
-    return map;
-  }, [groupings]);
+  const groupingsById = useMemo(() => new Map(groupings.map(g => [g.id, g])), [groupings]);
 
   const displayItemsByPerson = useMemo(() => {
     const map = new Map<number, MatchDisplayItem[]>();
 
     selectedPersonIds.forEach(pid => {
-      const items: MatchDisplayItem[] = [];
-      const groupedGiftIds = new Set<number>();
-
-      groupings
-        .filter(g => g.person_id === pid)
-        .forEach(g => {
-          g.gift_ids.forEach(id => groupedGiftIds.add(id));
-          const giftsForGroup = (g.gift_ids || []).map(id => gifts.find(gift => gift.id === id)).filter(Boolean) as Gift[];
-          const cost = giftsForGroup.reduce((sum, gift) => sum + (gift?.cost ? parseFloat(gift.cost) : 0), 0);
-          items.push({
-            id: `group-${g.id}`,
-            groupId: g.id,
-            kind: "group",
-            personId: pid,
-            name: g.label || giftsForGroup.map(gift => gift.name).join(" + "),
-            cost,
-            giftIds: g.gift_ids,
-          });
-        });
-
-      const personGifts = giftsByPerson.get(pid) || [];
-      personGifts
-        .filter(gift => !groupedGiftIds.has(gift.id))
-        .forEach(gift => {
-          items.push({
-            id: `gift-${gift.id}`,
-            kind: "gift",
-            personId: pid,
-            name: gift.name,
-            cost: gift.cost ? parseFloat(gift.cost) : 0,
-            giftIds: [gift.id],
-          });
-        });
-
-      map.set(pid, items);
+      const personGroups = groupings.filter(g => g.person_id === pid);
+      const groupedGiftIds = new Set(personGroups.flatMap(g => g.gift_ids));
+      map.set(pid, [
+        ...personGroups.map(g => groupItem(g, pid, giftsById)),
+        ...(giftsByPerson.get(pid) || []).filter(g => !groupedGiftIds.has(g.id)).map(g => giftItem(g, pid)),
+      ]);
     });
 
     return map;
-  }, [groupings, gifts, giftsByPerson, selectedPersonIds]);
+  }, [groupings, giftsById, giftsByPerson, selectedPersonIds]);
 
-  // Shared gifts with their recipient names for display
   const sharedGiftsWithRecipients = useMemo(() => {
     return sharedGifts.map(gift => ({
       gift,
@@ -202,7 +179,6 @@ export function MatchWorkspace({
 
   const placedItemIds = useMemo(() => {
     const set = new Set<string>();
-    // Only consider slots for currently selected people
     slots
       .filter(s => selectedPersonIds.includes(s.person_id))
       .forEach(s => {
@@ -221,6 +197,64 @@ export function MatchWorkspace({
     return map;
   }, [displayItemsByPerson, placedItemIds, selectedPersonIds]);
 
+  // Only a gift still in the pool can be picked up; placing or combining it ends the pick.
+  const pickedItem = useMemo(() => {
+    const item = pickedId ? displayItemMap.get(pickedId) : undefined;
+    return item && !placedItemIds.has(item.id) ? item : null;
+  }, [pickedId, displayItemMap, placedItemIds]);
+  const pickedOwner = pickedItem ? peopleById.get(pickedItem.personId)?.name : undefined;
+
+  useEffect(() => {
+    if (!pickedItem) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPickedId(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [pickedItem]);
+
+  // Every change goes through here. Saves run one at a time so the server sees them in
+  // order, and only the newest response is applied so an older one can't undo a newer edit.
+  const commit = useCallback(
+    (nextSlots: MatchSlot[], nextGroupings: MatchGrouping[], failure = "Failed to save"): Promise<boolean> => {
+      if (undoToast.current !== null) {
+        toast.dismiss(undoToast.current);
+        undoToast.current = null;
+      }
+      setSlots(nextSlots);
+      setGroupings(nextGroupings);
+      if (selectedPersonIds.length < 2) return Promise.resolve(true);
+
+      const seq = ++saveSeq.current;
+      const personIds = selectedPersonIds;
+      const save = async () => {
+        try {
+          arrangementId.current ??= (
+            await matchArrangementsService.create({ holiday_id: holidayId, person_ids: personIds })
+          ).id;
+          const result = await matchArrangementsService.update(arrangementId.current, {
+            person_ids: personIds,
+            slots: toSlotPayload(nextSlots),
+            groupings: nextGroupings,
+          });
+          onArrangementChange(result);
+          if (seq === saveSeq.current) {
+            setSlots(result.slots);
+            setGroupings(result.groupings || []);
+          }
+          return true;
+        } catch {
+          toast.error(failure);
+          return false;
+        }
+      };
+      const run = saveQueue.current.then(save);
+      saveQueue.current = run;
+      return run;
+    },
+    [holidayId, onArrangementChange, selectedPersonIds]
+  );
+
   const handleAddPerson = useCallback((personId: string) => {
     const id = Number(personId);
     if (selectedPersonIds.length >= MAX_PEOPLE) {
@@ -238,286 +272,56 @@ export function MatchWorkspace({
     setGroupings(prev => prev.filter(g => g.person_id !== personId));
   }, []);
 
+  const placeAt = useCallback(
+    (item: MatchDisplayItem, personId: number, rowIndex: number) => {
+      if (personId !== item.personId) {
+        const owner = peopleById.get(item.personId)?.name ?? "its person";
+        toast.error(`${item.name} is for ${owner}. Put it in ${owner}'s column.`);
+        return;
+      }
+      setPickedId(null);
+      const next = placeItem(slots, item, rowIndex);
+      if (next !== slots) void commit(next, groupings);
+    },
+    [commit, groupings, peopleById, slots]
+  );
+
   const handleDragStart = useCallback((event: DragStartEvent) => {
-    const id = String(event.active.id);
-    const item = displayItemMap.get(id);
-    setActiveItem(item || null);
+    setPickedId(null);
+    setActiveItem(displayItemMap.get(String(event.active.id)) || null);
   }, [displayItemMap]);
 
-  const handleDragEnd = useCallback(async (event: DragEndEvent) => {
+  const handleDragEnd = useCallback((event: DragEndEvent) => {
     setActiveItem(null);
-    const { active, over } = event;
-    if (!over) return;
+    const item = displayItemMap.get(String(event.active.id));
+    if (!item || !event.over) return;
+    const [personId, rowIndex] = String(event.over.id).split("-").map(Number);
+    placeAt(item, personId, rowIndex);
+  }, [displayItemMap, placeAt]);
 
-    const activeId = String(active.id);
-    const overId = String(over.id);
-    const item = displayItemMap.get(activeId);
-    if (!item) return;
+  const handleCombine = useCallback(
+    (target: MatchDisplayItem) => {
+      if (!pickedItem) return;
+      const before = { slots, groupings };
+      const next = combineItems(slots, groupings, pickedItem, target, crypto.randomUUID?.() ?? `grp-${Date.now()}`);
+      setPickedId(null);
+      void commit(next.slots, next.groupings, "Failed to combine gifts");
+      undoToast.current = toast.success(`Combined ${target.name} and ${pickedItem.name}`, {
+        duration: UNDO_MS,
+        action: {
+          label: "Undo",
+          onClick: () => void commit(before.slots, before.groupings, "Failed to undo"),
+        },
+      });
+    },
+    [commit, groupings, pickedItem, slots]
+  );
 
-    // Grouping via drag onto another gift/group
-    if (overId.startsWith("combine-")) {
-      const match = overId.match(/^combine-(\d+)-(.+)$/);
-      if (!match) return;
-      const targetPersonId = Number(match[1]);
-      const targetKey = match[2];
-      if (targetPersonId !== item.personId) {
-        toast.error("Can only combine gifts for the same person");
-        return;
-      }
-
-      const targetId = targetKey;
-      const targetItem = displayItemMap.get(targetId);
-      if (!targetItem) return;
-      if (targetItem.id === activeId) return;
-
-      // Check if either item is in a slot (combining in slot)
-      const activeInSlot = placedItemIds.has(activeId);
-      const targetInSlot = placedItemIds.has(targetItem.id);
-      const combiningInSlot = targetInSlot;
-
-      // If active item is in a slot, don't allow (must drag unplaced onto placed)
-      if (activeInSlot) {
-        toast.error("Remove the gift from its slot before combining");
-        return;
-      }
-
-      // Find the slot where target is placed (if any)
-      const targetSlot = combiningInSlot
-        ? slots.find(s =>
-            (targetItem.kind === "gift" && s.gift_id === targetItem.giftIds[0]) ||
-            (targetItem.kind === "group" && s.group_key === targetItem.groupId)
-          )
-        : null;
-
-      // Compute new groupings synchronously (React setState doesn't run callback immediately)
-      let newGroupId: string;
-      let updatedGroupings: MatchGrouping[];
-
-      if (targetItem.kind === "group" && targetItem.groupId) {
-        // Add into existing group
-        newGroupId = targetItem.groupId;
-        updatedGroupings = groupings.map(g =>
-          g.id === targetItem.groupId && !g.gift_ids.includes(item.giftIds[0])
-            ? { ...g, gift_ids: [...g.gift_ids, ...item.giftIds] }
-            : g
-        );
-      } else {
-        // Create a new group
-        newGroupId = crypto.randomUUID?.() ?? `grp-${Date.now()}`;
-        const newGroup: MatchGrouping = {
-          id: newGroupId,
-          label: `${targetItem.name} + ${item.name}`,
-          person_id: targetPersonId,
-          gift_ids: [...targetItem.giftIds, ...item.giftIds],
-        };
-        updatedGroupings = [...groupings, newGroup];
-      }
-
-      // Ensure gifts are only in one group per person and drop empty groups
-      updatedGroupings = updatedGroupings
-        .map(g => {
-          if (g.person_id !== targetPersonId) return g;
-          if (g.id === newGroupId) return g;
-          const filteredIds = g.gift_ids.filter(id => !item.giftIds.includes(id));
-          return { ...g, gift_ids: filteredIds };
-        })
-        .filter(g => g.gift_ids.length > 0);
-
-      setGroupings(updatedGroupings);
-
-      // If combining in a slot, update the slot to reference the new group
-      let updatedSlots = slots;
-      if (combiningInSlot && targetSlot) {
-        updatedSlots = slots.map(s => {
-          if (s.person_id === targetSlot.person_id && s.row_index === targetSlot.row_index) {
-            return { ...s, gift_id: null, group_key: newGroupId };
-          }
-          return s;
-        });
-        setSlots(updatedSlots);
-      }
-
-      // Auto-save grouping change when arrangement exists
-      if (arrangement?.id && selectedPersonIds.length >= 2) {
-        try {
-          const slotsData = updatedSlots.map(s => ({
-            id: s.id || undefined,
-            person_id: s.person_id,
-            gift_id: s.gift_id,
-            group_key: s.group_key,
-            row_index: s.row_index,
-          }));
-          const result = await matchArrangementsService.update(arrangement.id, {
-            person_ids: selectedPersonIds,
-            groupings: updatedGroupings,
-            slots: slotsData,
-          });
-          onArrangementChange(result);
-          setGroupings(result.groupings || []);
-          setSlots(result.slots);
-        } catch {
-          toast.error("Failed to save grouping");
-        }
-      }
-      return;
-    }
-
-    // Dropping into a slot
-    const [personId, rowIndex] = overId.split("-").map(Number);
-
-    // Find where the dragged item currently is (if placed)
-    const sourceSlot = slots.find(s =>
-      (item.kind === "gift" && s.gift_id === item.giftIds[0]) ||
-      (item.kind === "group" && s.group_key === item.groupId)
-    );
-
-    // Find what's in the target slot (if anything)
-    const targetSlot = slots.find(s => s.person_id === personId && s.row_index === rowIndex);
-
-    // Compute new slots with swap support
-    const computeNewSlots = (): MatchSlot[] => {
-      let result = [...slots];
-
-      // If swapping (both source and target exist), swap their contents
-      if (sourceSlot && targetSlot) {
-        result = result.map(s => {
-          // Update source slot to have target's content
-          if (s.person_id === sourceSlot.person_id && s.row_index === sourceSlot.row_index) {
-            return { ...s, gift_id: targetSlot.gift_id, group_key: targetSlot.group_key };
-          }
-          // Update target slot to have source's content
-          if (s.person_id === targetSlot.person_id && s.row_index === targetSlot.row_index) {
-            return {
-              ...s,
-              gift_id: item.kind === "gift" ? item.giftIds[0] : null,
-              group_key: item.kind === "group" ? item.groupId || null : null,
-            };
-          }
-          return s;
-        });
-      }
-      // If just moving (source exists, target empty)
-      else if (sourceSlot && !targetSlot) {
-        // Remove from old position
-        result = result.filter(s =>
-          !(s.person_id === sourceSlot.person_id && s.row_index === sourceSlot.row_index)
-        );
-        // Add to new position
-        result.push({
-          id: 0,
-          match_arrangement_id: arrangement?.id || 0,
-          person_id: personId,
-          gift_id: item.kind === "gift" ? item.giftIds[0] : null,
-          group_key: item.kind === "group" ? item.groupId || null : null,
-          row_index: rowIndex,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        } as MatchSlot);
-      }
-      // If dropping from pool into slot
-      else {
-        // Remove item if it was in another slot
-        result = result.filter(s => {
-          const isSameGift = item.kind === "gift" && s.gift_id === item.giftIds[0];
-          const isSameGroup = item.kind === "group" && s.group_key === item.groupId;
-          return !isSameGift && !isSameGroup;
-        });
-
-        // Check if target slot has something
-        const existingIdx = result.findIndex(
-          s => s.person_id === personId && s.row_index === rowIndex
-        );
-
-        const newSlot = {
-          id: 0,
-          match_arrangement_id: arrangement?.id || 0,
-          person_id: personId,
-          gift_id: item.kind === "gift" ? item.giftIds[0] : null,
-          group_key: item.kind === "group" ? item.groupId || null : null,
-          row_index: rowIndex,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        } as MatchSlot;
-
-        if (existingIdx >= 0) {
-          result[existingIdx] = { ...result[existingIdx], ...newSlot };
-        } else {
-          result.push(newSlot);
-        }
-      }
-
-      return result;
-    };
-
-    // Get current slots and compute new state
-    const newSlots = computeNewSlots();
-    setSlots(newSlots);
-
-    // Auto-save after drop
-    if (selectedPersonIds.length >= 2) {
-      try {
-        const slotsData = newSlots.map(s => ({
-          id: s.id || undefined,
-          person_id: s.person_id,
-          gift_id: s.gift_id,
-          group_key: s.group_key,
-          row_index: s.row_index,
-        }));
-
-        let result: MatchArrangement;
-        if (arrangement?.id) {
-          result = await matchArrangementsService.update(arrangement.id, {
-            slots: slotsData,
-            groupings,
-          });
-        } else {
-          result = await matchArrangementsService.create({
-            holiday_id: holidayId,
-            person_ids: selectedPersonIds,
-          });
-          result = await matchArrangementsService.update(result.id, {
-            slots: slotsData,
-            groupings,
-          });
-        }
-        onArrangementChange(result);
-        setSlots(result.slots);
-        setGroupings(result.groupings || []);
-      } catch {
-        toast.error("Failed to save");
-      }
-    }
-  }, [arrangement?.id, displayItemMap, groupings, holidayId, onArrangementChange, placedItemIds, selectedPersonIds, slots]);
-
-  const handleRemoveFromSlot = useCallback(async (personId: number, rowIndex: number) => {
-    let newSlots: MatchSlot[];
-    setSlots(prev => {
-      newSlots = prev.filter(s => !(s.person_id === personId && s.row_index === rowIndex));
-      return newSlots;
-    });
-
-    // Auto-save after remove
-    if (arrangement?.id) {
-      try {
-        const slotsData = newSlots!.map(s => ({
-          id: s.id || undefined,
-          person_id: s.person_id,
-          gift_id: s.gift_id,
-          group_key: s.group_key,
-          row_index: s.row_index,
-        }));
-        const result = await matchArrangementsService.update(arrangement.id, {
-          slots: slotsData,
-          groupings,
-        });
-        onArrangementChange(result);
-        setSlots(result.slots);
-        setGroupings(result.groupings || []);
-      } catch {
-        toast.error("Failed to save");
-      }
-    }
-  }, [arrangement?.id, groupings, onArrangementChange]);
+  const handleRemoveFromSlot = useCallback(
+    (personId: number, rowIndex: number) =>
+      void commit(slots.filter(s => !(s.person_id === personId && s.row_index === rowIndex)), groupings),
+    [commit, groupings, slots]
+  );
 
   const handleAddRow = useCallback(() => {
     if (rowCount < MAX_ROWS) {
@@ -526,141 +330,46 @@ export function MatchWorkspace({
   }, [rowCount]);
 
   const handleRenameGroup = useCallback(
-    async (groupId: string) => {
+    (groupId: string) => {
       const group = groupings.find(g => g.id === groupId);
       if (!group) return;
-      const nextLabel = window.prompt("Group label", group.label);
-      if (!nextLabel || !nextLabel.trim() || nextLabel === group.label) return;
-
-      const updated = groupings.map(g => (g.id === groupId ? { ...g, label: nextLabel.trim() } : g));
-      setGroupings(updated);
-
-      if (arrangement?.id) {
-        try {
-          const result = await matchArrangementsService.update(arrangement.id, {
-            groupings: updated,
-            slots: slots.map(s => ({
-              id: s.id || undefined,
-              person_id: s.person_id,
-              gift_id: s.gift_id,
-              group_key: s.group_key,
-              row_index: s.row_index,
-            })),
-            person_ids: selectedPersonIds,
-          });
-          onArrangementChange(result);
-          setGroupings(result.groupings || []);
-          setSlots(result.slots);
-        } catch {
-          toast.error("Failed to rename group");
-        }
-      }
+      const nextLabel = window.prompt("Group label", group.label)?.trim();
+      if (!nextLabel || nextLabel === group.label) return;
+      void commit(slots, groupings.map(g => (g.id === groupId ? { ...g, label: nextLabel } : g)), "Failed to rename group");
     },
-    [arrangement?.id, groupings, onArrangementChange, selectedPersonIds, slots]
+    [commit, groupings, slots]
   );
 
   const handleRemoveGroup = useCallback(
-    async (groupId: string) => {
-      const updatedGroupings = groupings.filter(g => g.id !== groupId);
-      let updatedSlots: MatchSlot[] = [];
-      setSlots(prev => {
-        updatedSlots = prev.filter(s => s.group_key !== groupId);
-        return updatedSlots;
-      });
-      setGroupings(updatedGroupings);
-
-      if (arrangement?.id) {
-        try {
-          const result = await matchArrangementsService.update(arrangement.id, {
-            groupings: updatedGroupings,
-            slots: updatedSlots.map(s => ({
-              id: s.id || undefined,
-              person_id: s.person_id,
-              gift_id: s.gift_id,
-              group_key: s.group_key,
-              row_index: s.row_index,
-            })),
-            person_ids: selectedPersonIds,
-          });
-          onArrangementChange(result);
-          setGroupings(result.groupings || []);
-          setSlots(result.slots);
-        } catch {
-          toast.error("Failed to remove group");
-        }
-      }
-    },
-    [arrangement?.id, groupings, onArrangementChange, selectedPersonIds]
+    (groupId: string) =>
+      void commit(
+        slots.filter(s => s.group_key !== groupId),
+        groupings.filter(g => g.id !== groupId),
+        "Failed to split group"
+      ),
+    [commit, groupings, slots]
   );
 
   const handleRemoveGiftFromGroup = useCallback(
-    async (groupId: string, giftId: number) => {
+    (groupId: string, giftId: number) => {
       const group = groupings.find(g => g.id === groupId);
       if (!group) return;
 
-      let updatedGroupings: MatchGrouping[];
-      let updatedSlots = slots;
+      // A group of two dissolves; its other gift goes back to the pool.
+      const dissolves = group.gift_ids.length <= 2;
+      const updatedGroupings = dissolves
+        ? groupings.filter(g => g.id !== groupId)
+        : groupings.map(g => (g.id === groupId ? { ...g, gift_ids: g.gift_ids.filter(id => id !== giftId) } : g));
+      const updatedSlots = dissolves ? slots.filter(s => s.group_key !== groupId) : slots;
 
-      if (group.gift_ids.length <= 2) {
-        // Dissolve group - remove it entirely
-        updatedGroupings = groupings.filter(g => g.id !== groupId);
-        // If the group was in a slot, remove it
-        updatedSlots = slots.filter(s => s.group_key !== groupId);
-      } else {
-        // Just remove the one gift from the group
-        updatedGroupings = groupings.map(g =>
-          g.id === groupId
-            ? { ...g, gift_ids: g.gift_ids.filter(id => id !== giftId) }
-            : g
-        );
-      }
-
-      setGroupings(updatedGroupings);
-      setSlots(updatedSlots);
-
-      // Update the modal's item reference if still open
       if (manageGroupItem?.groupId === groupId) {
-        if (group.gift_ids.length <= 2) {
-          setManageGroupItem(null);
-        } else {
-          const updatedGroup = updatedGroupings.find(g => g.id === groupId);
-          if (updatedGroup) {
-            const giftsForGroup = updatedGroup.gift_ids
-              .map(id => gifts.find(g => g.id === id))
-              .filter(Boolean) as Gift[];
-            const cost = giftsForGroup.reduce((sum, g) => sum + (g.cost ? parseFloat(g.cost) : 0), 0);
-            setManageGroupItem({
-              ...manageGroupItem,
-              giftIds: updatedGroup.gift_ids,
-              cost,
-              name: updatedGroup.label || giftsForGroup.map(g => g.name).join(" + "),
-            });
-          }
-        }
+        const updatedGroup = updatedGroupings.find(g => g.id === groupId);
+        setManageGroupItem(updatedGroup ? groupItem(updatedGroup, manageGroupItem.personId, giftsById) : null);
       }
 
-      if (arrangement?.id) {
-        try {
-          const result = await matchArrangementsService.update(arrangement.id, {
-            groupings: updatedGroupings,
-            slots: updatedSlots.map(s => ({
-              id: s.id || undefined,
-              person_id: s.person_id,
-              gift_id: s.gift_id,
-              group_key: s.group_key,
-              row_index: s.row_index,
-            })),
-            person_ids: selectedPersonIds,
-          });
-          onArrangementChange(result);
-          setGroupings(result.groupings || []);
-          setSlots(result.slots);
-        } catch {
-          toast.error("Failed to update group");
-        }
-      }
+      void commit(updatedSlots, updatedGroupings, "Failed to update group");
     },
-    [arrangement?.id, gifts, groupings, manageGroupItem, onArrangementChange, selectedPersonIds, slots]
+    [commit, giftsById, groupings, manageGroupItem, slots]
   );
 
   const handleSave = useCallback(async () => {
@@ -668,46 +377,10 @@ export function MatchWorkspace({
       toast.error("Select at least 2 people to compare");
       return;
     }
-
     setSaving(true);
-    try {
-      const slotsData = slots.map(s => ({
-        id: s.id || undefined,
-        person_id: s.person_id,
-        gift_id: s.gift_id,
-        group_key: s.group_key,
-        row_index: s.row_index,
-      }));
-
-      let result: MatchArrangement;
-      if (arrangement?.id) {
-        result = await matchArrangementsService.update(arrangement.id, {
-          person_ids: selectedPersonIds,
-          slots: slotsData,
-          groupings,
-        });
-      } else {
-        result = await matchArrangementsService.create({
-          holiday_id: holidayId,
-          person_ids: selectedPersonIds,
-        });
-        if (slotsData.length > 0) {
-          result = await matchArrangementsService.update(result.id, {
-            slots: slotsData,
-            groupings,
-          });
-        }
-      }
-      onArrangementChange(result);
-      setSlots(result.slots);
-      setGroupings(result.groupings || []);
-      toast.success("Arrangement saved!");
-    } catch {
-      toast.error("Failed to save arrangement");
-    } finally {
-      setSaving(false);
-    }
-  }, [arrangement?.id, groupings, holidayId, onArrangementChange, selectedPersonIds, slots]);
+    if (await commit(slots, groupings, "Failed to save arrangement")) toast.success("Arrangement saved!");
+    setSaving(false);
+  }, [commit, groupings, selectedPersonIds.length, slots]);
 
   const availablePeopleToAdd = people.filter(p => !selectedPersonIds.includes(p.id));
 
@@ -724,34 +397,35 @@ export function MatchWorkspace({
     onPeopleChange?.([...people, newPerson]);
   }, [people, onPeopleChange]);
 
-  // Calculate totals per person
+  const slotItem = useCallback(
+    (slot: MatchSlot | undefined, personId: number): MatchDisplayItem | null => {
+      if (slot?.group_key) {
+        const grouping = groupingsById.get(slot.group_key);
+        return displayItemMap.get(`group-${slot.group_key}`) ?? (grouping ? groupItem(grouping, personId, giftsById) : null);
+      }
+      if (slot?.gift_id) {
+        const gift = giftsById.get(slot.gift_id);
+        return displayItemMap.get(`gift-${slot.gift_id}`) ?? (gift ? giftItem(gift, personId) : null);
+      }
+      return null;
+    },
+    [displayItemMap, giftsById, groupingsById]
+  );
+
   const totals = useMemo(() => {
     const map = new Map<number, { count: number; value: number }>();
     selectedPersonIds.forEach(pid => {
-      const personSlots = slots.filter(
-        s => s.person_id === pid && (s.gift_id || s.group_key)
-      );
-      let value = 0;
-      personSlots.forEach(s => {
-        if (s.gift_id) {
-          const gift = gifts.find(g => g.id === s.gift_id);
-          if (gift?.cost) value += parseFloat(gift.cost);
-        } else if (s.group_key) {
-          const grouping = groupingsById.get(s.group_key);
-          const giftsForGroup = grouping
-            ? grouping.gift_ids
-                .map(id => gifts.find(g => g.id === id))
-                .filter(Boolean) as Gift[]
-            : [];
-          giftsForGroup.forEach(gift => {
-            if (gift.cost) value += parseFloat(gift.cost);
-          });
-        }
-      });
+      const personSlots = slots.filter(s => s.person_id === pid && (s.gift_id || s.group_key));
+      const value = personSlots.reduce((sum, s) => {
+        const giftIds = s.gift_id ? [s.gift_id] : groupingsById.get(s.group_key!)?.gift_ids ?? [];
+        return sum + giftIds.reduce((acc, id) => acc + giftCost(giftsById.get(id)), 0);
+      }, 0);
       map.set(pid, { count: personSlots.length, value });
     });
     return map;
-  }, [slots, selectedPersonIds, gifts, groupingsById]);
+  }, [slots, selectedPersonIds, giftsById, groupingsById]);
+
+  const columns = { gridTemplateColumns: `repeat(${selectedPersonIds.length}, minmax(160px, 1fr))` };
 
   return (
     <DndContext
@@ -759,8 +433,9 @@ export function MatchWorkspace({
       collisionDetection={collisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
+      onDragCancel={() => setActiveItem(null)}
     >
-      <div className="space-y-6">
+      <div className={`space-y-6 ${pickedItem ? "pb-24" : ""}`}>
         {/* People Selector */}
         <Card className="border-border">
           <CardHeader className="pb-4">
@@ -832,92 +507,68 @@ export function MatchWorkspace({
 
         {selectedPersonIds.length >= 2 && (
           <>
+            <section
+              aria-labelledby="match-how-to"
+              className="rounded-lg border border-violet-500/30 bg-violet-500/5 px-4 py-3 text-sm text-muted-foreground"
+            >
+              <h2 id="match-how-to" className="font-medium text-foreground">How matching works</h2>
+              <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+                <li>Each column is one person. Put similar gifts in the same row to keep things even.</li>
+                <li>Tap a gift under Available Gifts, then tap a row in that person&apos;s column. On a computer you can drag it there instead.</li>
+                <li>To bundle small gifts into one, tap a gift, then tap Combine on another. You can undo it, or split it later.</li>
+              </ol>
+            </section>
+
             {/* Matching Grid */}
-            <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${selectedPersonIds.length}, minmax(200px, 1fr))` }}>
-              {selectedPeople.map(person => {
-                const personTotal = totals.get(person.id);
-                return (
-                  <Card key={person.id} className="border-border">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-lg text-foreground flex items-center justify-between">
-                        <span>{person.name}</span>
-                        {personTotal && (
-                          <span className="text-sm font-normal text-muted-foreground">
-                            {personTotal.count} gifts • ${personTotal.value.toFixed(0)}
-                          </span>
-                        )}
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2">
-                      {/* Slots */}
-                      {Array.from({ length: rowCount }).map((_, rowIndex) => {
-                        const slot = slots.find(
-                          s => s.person_id === person.id && s.row_index === rowIndex
-                        );
-                        const item =
-                          slot?.group_key
-                            ? displayItemMap.get(`group-${slot.group_key}`) ||
-                              (() => {
-                                const grouping = groupingsById.get(slot.group_key!);
-                                if (!grouping) return null;
-                                const giftsForGroup = grouping.gift_ids
-                                  .map(id => gifts.find(g => g.id === id))
-                                  .filter(Boolean) as Gift[];
-                                const cost = giftsForGroup.reduce(
-                                  (sum, gift) => sum + (gift.cost ? parseFloat(gift.cost) : 0),
-                                  0
-                                );
-                                return {
-                                  id: `group-${grouping.id}`,
-                                  kind: "group" as const,
-                                  personId: person.id,
-                                  name: grouping.label || giftsForGroup.map(g => g.name).join(" + "),
-                                  cost,
-                                  giftIds: grouping.gift_ids,
-                                  groupId: grouping.id,
-                                } as MatchDisplayItem;
-                              })()
-                            : slot?.gift_id
-                              ? displayItemMap.get(`gift-${slot.gift_id}`) ||
-                                (() => {
-                                  const gift = gifts.find(g => g.id === slot.gift_id);
-                                  return gift
-                                    ? {
-                                        id: `gift-${gift.id}`,
-                                        kind: "gift" as const,
-                                        personId: person.id,
-                                        name: gift.name,
-                                        cost: gift.cost ? parseFloat(gift.cost) : 0,
-                                        giftIds: [gift.id],
-                                      }
-                                    : null;
-                                })()
-                              : null;
-                        return (
-                          <DroppableSlot
-                            key={`${person.id}-${rowIndex}`}
-                            id={`${person.id}-${rowIndex}`}
-                            item={item || null}
-                            rowIndex={rowIndex}
-                            onRemove={() => handleRemoveFromSlot(person.id, rowIndex)}
-                            onManageGroup={setManageGroupItem}
-                          />
-                        );
-                      })}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="w-full border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-input"
-                        onClick={handleAddRow}
-                        disabled={rowCount >= MAX_ROWS}
-                      >
-                        <Plus className="h-4 w-4 mr-1" />
-                        Add Row
-                      </Button>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+            <div className="-m-1 overflow-x-auto p-1">
+              <div className="grid gap-4" style={columns}>
+                {selectedPeople.map(person => {
+                  const personTotal = totals.get(person.id);
+                  const canPlace = pickedItem?.personId === person.id;
+                  return (
+                    <Card key={person.id} className="border-border">
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-lg text-foreground flex items-center justify-between gap-2">
+                          <span className="truncate">{person.name}</span>
+                          {personTotal && (
+                            <span className="text-sm font-normal text-muted-foreground flex-shrink-0">
+                              {personTotal.count} gifts • ${personTotal.value.toFixed(0)}
+                            </span>
+                          )}
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-2">
+                        {Array.from({ length: rowCount }).map((_, rowIndex) => {
+                          const slot = slots.find(s => s.person_id === person.id && s.row_index === rowIndex);
+                          return (
+                            <DroppableSlot
+                              key={`${person.id}-${rowIndex}`}
+                              id={`${person.id}-${rowIndex}`}
+                              item={slotItem(slot, person.id)}
+                              rowIndex={rowIndex}
+                              onRemove={() => handleRemoveFromSlot(person.id, rowIndex)}
+                              onManageGroup={setManageGroupItem}
+                              onPlace={canPlace ? () => placeAt(pickedItem, person.id, rowIndex) : undefined}
+                              placingName={pickedItem?.name}
+                              dimmed={!!pickedItem && !canPlace}
+                            />
+                          );
+                        })}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-full border border-dashed border-border text-muted-foreground hover:text-foreground hover:border-input"
+                          onClick={handleAddRow}
+                          disabled={rowCount >= MAX_ROWS}
+                        >
+                          <Plus className="h-4 w-4 mr-1" />
+                          Add Row
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Unplaced Gifts Pool */}
@@ -929,40 +580,47 @@ export function MatchWorkspace({
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${selectedPersonIds.length}, minmax(200px, 1fr))` }}>
-                  {selectedPeople.map(person => {
-                    const unplaced = unplacedItemsByPerson.get(person.id) || [];
-                    return (
-                      <div key={person.id} className="space-y-2">
-                        <h4 className="text-sm font-medium text-muted-foreground mb-2">{person.name}&apos;s Gifts</h4>
-                        {unplaced.length === 0 ? (
-                          <p className="text-sm text-muted-foreground italic">All gifts placed</p>
-                        ) : (
-                          <div className="space-y-2">
-                            {unplaced.map(item => {
-                              const gift = item.kind === "gift" ? gifts.find(g => g.id === item.giftIds[0]) : null;
-                              return (
-                                <DraggableGift
-                                  key={item.id}
-                                  item={item}
-                                  combineTargetId={`combine-${person.id}-${item.id}`}
-                                  onRenameGroup={handleRenameGroup}
-                                  onRemoveGroup={handleRemoveGroup}
-                                  onEdit={gift ? () => setEditingSharedGift(gift) : undefined}
-                                />
-                              );
-                            })}
-                          </div>
-                        )}
-                        <button
-                          onClick={() => setAddGiftForPerson(person)}
-                          className="w-full text-left px-3 py-2 text-sm text-muted-foreground hover:text-violet-700 dark:hover:text-violet-400 hover:bg-muted/50 rounded-lg transition-colors"
-                        >
-                          + Add Gift for {person.name}
-                        </button>
-                      </div>
-                    );
-                  })}
+                <div className="-m-1 overflow-x-auto p-1">
+                  <div className="grid gap-4" style={columns}>
+                    {selectedPeople.map(person => {
+                      const unplaced = unplacedItemsByPerson.get(person.id) || [];
+                      return (
+                        <div key={person.id} className="space-y-2">
+                          <h3 className="text-sm font-medium text-muted-foreground mb-2">{person.name}&apos;s Gifts</h3>
+                          {unplaced.length === 0 ? (
+                            <p className="text-sm text-muted-foreground italic">All gifts placed</p>
+                          ) : (
+                            <div className="space-y-2">
+                              {unplaced.map(item => {
+                                const gift = item.kind === "gift" ? giftsById.get(item.giftIds[0]) : undefined;
+                                const picked = pickedItem?.id === item.id;
+                                const canCombine = !!pickedItem && !picked && pickedItem.personId === item.personId;
+                                return (
+                                  <DraggableGift
+                                    key={item.id}
+                                    item={item}
+                                    selected={picked}
+                                    onSelect={() => setPickedId(picked ? null : item.id)}
+                                    onCombine={canCombine ? () => handleCombine(item) : undefined}
+                                    combineWithName={pickedItem?.name}
+                                    onRenameGroup={handleRenameGroup}
+                                    onRemoveGroup={handleRemoveGroup}
+                                    onEdit={gift ? () => setEditingSharedGift(gift) : undefined}
+                                  />
+                                );
+                              })}
+                            </div>
+                          )}
+                          <button
+                            onClick={() => setAddGiftForPerson(person)}
+                            className="w-full text-left px-3 py-2 text-sm text-muted-foreground hover:text-violet-700 dark:hover:text-violet-400 hover:bg-muted/50 rounded-lg transition-colors"
+                          >
+                            + Add Gift for {person.name}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -1030,6 +688,22 @@ export function MatchWorkspace({
           </div>
         )}
       </div>
+
+      {pickedItem && (
+        <div
+          role="status"
+          aria-label="Picked-up gift"
+          className="fixed inset-x-4 bottom-4 z-40 mx-auto flex max-w-xl items-center gap-3 rounded-xl border border-violet-500/40 bg-card px-4 py-3 shadow-lg"
+        >
+          <p className="flex-1 text-sm text-foreground">
+            <span className="font-medium">{pickedItem.name}</span> is picked up. Tap a row in {pickedOwner}&apos;s
+            column, or tap Combine on another of {pickedOwner}&apos;s gifts.
+          </p>
+          <Button variant="outline" size="sm" onClick={() => setPickedId(null)}>
+            Cancel
+          </Button>
+        </div>
+      )}
 
       <DragOverlay>
         {activeItem && (

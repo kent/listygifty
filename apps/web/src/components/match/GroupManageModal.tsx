@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { X, Gift as GiftIcon } from "lucide-react";
 import type { Gift } from "@niftygifty/types";
-import type { MatchDisplayItem } from "./MatchWorkspace";
+import type { MatchDisplayItem } from "./match-slots";
 
 interface GroupManageModalProps {
   open: boolean;
