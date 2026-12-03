@@ -61,6 +61,29 @@ class MatchArrangementsApiTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
+  test "update with an empty slot list clears every row" do
+    assert_equal 2, @arrangement.match_slots.count
+
+    patch match_arrangement_path(@arrangement),
+      headers: @auth_headers,
+      params: { match_arrangement: { slots: [] } },
+      as: :json
+
+    assert_response :success
+    assert_equal [], json_response["slots"]
+    assert_equal 0, @arrangement.match_slots.count
+  end
+
+  test "update without a slot list leaves the rows alone" do
+    patch match_arrangement_path(@arrangement),
+      headers: @auth_headers,
+      params: { match_arrangement: { title: "Renamed" } },
+      as: :json
+
+    assert_response :success
+    assert_equal 2, @arrangement.match_slots.count
+  end
+
   test "destroy removes an arrangement" do
     assert_difference("MatchArrangement.count", -1) do
       delete match_arrangement_path(@arrangement), headers: @auth_headers, as: :json

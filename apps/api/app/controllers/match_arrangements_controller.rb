@@ -35,9 +35,8 @@ class MatchArrangementsController < ApplicationController
     MatchArrangement.transaction do
       @match_arrangement.update!(permitted.except(:slots))
 
-      if permitted[:slots].present?
-        sync_slots(permitted[:slots])
-      end
+      # An empty list clears every row, so check for the key rather than present?.
+      sync_slots(permitted[:slots]) if permitted.key?(:slots)
     end
 
     @match_arrangement.reload

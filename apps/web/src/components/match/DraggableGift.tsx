@@ -1,12 +1,16 @@
 "use client";
 
-import { useDraggable, useDroppable } from "@dnd-kit/core";
-import { GripVertical, Layers, Pencil, X } from "lucide-react";
-import type { MatchDisplayItem } from "./MatchWorkspace";
+import { useDraggable } from "@dnd-kit/core";
+import { Combine, GripVertical, Layers, Pencil, Ungroup } from "lucide-react";
+import type { MatchDisplayItem } from "./match-slots";
 
 interface DraggableGiftProps {
   item: MatchDisplayItem;
-  combineTargetId: string;
+  selected?: boolean;
+  onSelect?: () => void;
+  /** Set while another gift for the same person is picked up. */
+  onCombine?: () => void;
+  combineWithName?: string;
   onRenameGroup?: (id: string) => void;
   onRemoveGroup?: (id: string) => void;
   onEdit?: () => void;
@@ -14,7 +18,10 @@ interface DraggableGiftProps {
 
 export function DraggableGift({
   item,
-  combineTargetId,
+  selected = false,
+  onSelect,
+  onCombine,
+  combineWithName,
   onRenameGroup,
   onRemoveGroup,
   onEdit,
@@ -22,17 +29,6 @@ export function DraggableGift({
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } = useDraggable({
     id: item.id,
   });
-
-  // Disable droppable when this item is being dragged (can't combine with itself)
-  const { setNodeRef: setDropRef, isOver } = useDroppable({
-    id: combineTargetId,
-    disabled: isDragging,
-  });
-
-  const setRefs = (el: HTMLElement | null) => {
-    setNodeRef(el);
-    setDropRef(el);
-  };
 
   const style = transform
     ? {
@@ -44,14 +40,14 @@ export function DraggableGift({
 
   return (
     <div
-      ref={setRefs}
+      ref={setNodeRef}
       style={style}
       {...listeners}
-      className={`group/gift flex items-center gap-2 px-3 py-2 rounded-lg border cursor-grab active:cursor-grabbing transition-all ${
+      className={`group/gift flex items-center gap-2 px-3 py-2 rounded-lg border cursor-grab active:cursor-grabbing transition-all select-none touch-manipulation [-webkit-touch-callout:none] ${
         isDragging
           ? "opacity-50 bg-violet-600/50 border-violet-400"
-          : isOver
-            ? "bg-violet-50 border-violet-600 dark:bg-violet-700/40 dark:border-violet-400/80"
+          : selected
+            ? "bg-violet-50 border-violet-600 ring-2 ring-violet-600 dark:bg-violet-700/40 dark:border-violet-400/80 dark:ring-violet-400"
             : "bg-muted/50 border-border hover:border-violet-500/50 hover:bg-muted"
       }`}
     >
@@ -66,21 +62,36 @@ export function DraggableGift({
       >
         <GripVertical className="h-4 w-4" />
       </button>
-      {isGroup && <Layers className="h-4 w-4 text-fuchsia-700 dark:text-fuchsia-400 flex-shrink-0" />}
-      <span className="text-foreground font-medium truncate flex-1">{item.name}</span>
-      {Number.isFinite(item.cost) && (
-        <span className="text-muted-foreground text-sm flex-shrink-0">
-          ${Number(item.cost).toFixed(0)}
-        </span>
-      )}
-      {isGroup ? (
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`Pick ${item.name} to place`}
+        className="flex flex-1 min-w-0 items-center gap-2 text-left rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {isGroup && <Layers className="h-4 w-4 text-fuchsia-700 dark:text-fuchsia-400 flex-shrink-0" />}
+        <span className="text-foreground font-medium line-clamp-2 break-words flex-1 min-w-0">{item.name}</span>
+        {Number.isFinite(item.cost) && (
+          <span className="text-muted-foreground text-sm flex-shrink-0">
+            ${Number(item.cost).toFixed(0)}
+          </span>
+        )}
+      </button>
+      {onCombine ? (
+        <button
+          type="button"
+          onClick={onCombine}
+          aria-label={`Combine ${combineWithName} with ${item.name}`}
+          className="flex flex-shrink-0 items-center gap-1 rounded-md border border-fuchsia-600/40 px-2 py-1 text-xs font-medium text-fuchsia-800 hover:bg-fuchsia-500/10 dark:text-fuchsia-300"
+        >
+          <Combine className="h-3.5 w-3.5" />
+          Combine
+        </button>
+      ) : isGroup ? (
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={e => {
-              e.stopPropagation();
-              onRenameGroup?.(item.groupId!);
-            }}
+            onClick={() => onRenameGroup?.(item.groupId!)}
             aria-label={`Rename group ${item.name}`}
             className="text-muted-foreground hover:text-foreground transition-colors"
           >
@@ -88,25 +99,20 @@ export function DraggableGift({
           </button>
           <button
             type="button"
-            onClick={e => {
-              e.stopPropagation();
-              onRemoveGroup?.(item.groupId!);
-            }}
-            aria-label={`Remove group ${item.name}`}
+            onClick={() => onRemoveGroup?.(item.groupId!)}
+            aria-label={`Split ${item.name} into separate gifts`}
+            title="Split into separate gifts"
             className="text-muted-foreground hover:text-red-700 dark:hover:text-red-400 transition-colors"
           >
-            <X className="h-4 w-4" />
+            <Ungroup className="h-4 w-4" />
           </button>
         </div>
       ) : onEdit && (
         <button
           type="button"
-          onClick={e => {
-            e.stopPropagation();
-            onEdit();
-          }}
+          onClick={onEdit}
           aria-label={`Edit ${item.name}`}
-          className="opacity-0 group-hover/gift:opacity-100 focus:opacity-100 text-muted-foreground hover:text-violet-700 dark:hover:text-violet-400 transition-all"
+          className="opacity-0 group-hover/gift:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 text-muted-foreground hover:text-violet-700 dark:hover:text-violet-400 transition-all"
         >
           <Pencil className="h-4 w-4" />
         </button>
