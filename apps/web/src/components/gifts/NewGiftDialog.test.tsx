@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Gift, GiftStatus, Person } from "@niftygifty/types";
 import { NewGiftDialog } from "./NewGiftDialog";
@@ -71,6 +71,24 @@ describe("quick gift capture", () => {
       name: "Better book", recipient_ids: [7], giver_ids: [8], gift_status_id: 2,
       description: "Hardcover", link: "https://example.com/book", cost: 24.5,
     })));
+  });
+
+  it("saves an optional location from Advanced, and sends none when it is left blank", async () => {
+    render(<NewGiftDialog {...props} />);
+    enterDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Add Gift" }));
+    await waitFor(() => expect(giftsService.create).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(giftsService.create).mock.calls[0][0].location).toBeUndefined();
+    cleanup();
+
+    render(<NewGiftDialog {...props} />);
+    enterDetails();
+    expect(screen.queryByLabelText("Location")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Advanced/ }));
+    fireEvent.change(screen.getByLabelText("Location"), { target: { value: "  basement closet, top shelf " } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Gift" }));
+    await waitFor(() => expect(giftsService.create).toHaveBeenCalledTimes(2));
+    expect(giftsService.create).toHaveBeenLastCalledWith(expect.objectContaining({ location: "basement closet, top shelf" }));
   });
 
   it("starts the next gift with a blank focused name and retains recipient and status", async () => {

@@ -38,6 +38,7 @@ import {
   Lightbulb,
   Trash2,
   Pencil,
+  MapPin,
   X,
 } from "lucide-react";
 import {
@@ -122,6 +123,12 @@ function GiftCard({ gift }: { gift: Gift }) {
           <h4 className="font-medium text-slate-900 dark:text-white truncate">{gift.name}</h4>
           {gift.description && (
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 line-clamp-2">{gift.description}</p>
+          )}
+          {gift.location && (
+            <p className="mt-1 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+              <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+              <span className="truncate">{gift.location}</span>
+            </p>
           )}
         </div>
         {gift.link && (

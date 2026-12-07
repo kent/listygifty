@@ -122,6 +122,13 @@ function OpenSharedGiftEditDialog({
             </div>
           </dl>
 
+          {gift.location && (
+            <dl>
+              <dt className="text-sm text-muted-foreground">Location</dt>
+              <dd className="font-medium text-foreground">{gift.location}</dd>
+            </dl>
+          )}
+
           {/* Recipients (To) */}
           <div>
             <Label htmlFor="shared-gift-recipients" className="text-sm text-muted-foreground mb-2 block">To (Recipients)</Label>

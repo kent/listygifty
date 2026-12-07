@@ -9,6 +9,7 @@ import {
   buildCreateGiftPayload,
   buildGiftFormValues,
   buildRepeatGiftCaptureValues,
+  buildUpdateGiftPayload,
   filterGifts,
   getNextGiftStatus,
   getPurchasedGiftStatus,
@@ -107,6 +108,7 @@ describe("gift model helpers", () => {
         name: "  Nintendo Switch  ",
         description: "  OLED model  ",
         link: "  example.com/switch  ",
+        location: "  basement closet, top shelf  ",
         cost: " 299.99 ",
         giftStatusId: 3,
         recipientIds: [10],
@@ -120,11 +122,31 @@ describe("gift model helpers", () => {
       name: "Nintendo Switch",
       description: "OLED model",
       link: "https://example.com/switch",
+      location: "basement closet, top shelf",
       cost: 299.99,
       gift_status_id: 3,
       recipient_ids: [10],
       giver_ids: [11],
     });
+  });
+
+  it("sends an empty location so an edit can clear it", () => {
+    const gift = buildGift({ location: "garage" });
+    const form = buildGiftFormValues(gift);
+    expect(form.location).toBe("garage");
+    expect(giftFormHasChanges(gift, form)).toBe(false);
+
+    form.location = "   ";
+    expect(giftFormHasChanges(gift, form)).toBe(true);
+    expect(buildUpdateGiftPayload(form, 3).location).toBe("");
+    expect(buildGiftFormValues(buildGift()).location).toBe("");
+  });
+
+  it("finds gifts by where they are stored", () => {
+    const hidden = buildGift({ id: 1, name: "Telescope", location: "Basement closet, top shelf" });
+    const other = buildGift({ id: 2, name: "Puzzle" });
+
+    expect(filterGifts([hidden, other], { search: "closet", statusIds: [] })).toEqual([hidden]);
   });
 
   it("treats reordered relationships as unchanged when detecting edits", () => {
@@ -145,6 +167,7 @@ describe("gift model helpers", () => {
       name: "Puzzle",
       description: "1000 pieces",
       link: "https://example.com/puzzle",
+      location: "attic",
       cost: "19.99",
       giftStatusId: 3,
       recipientIds: [10],
@@ -155,6 +178,7 @@ describe("gift model helpers", () => {
       name: "",
       description: "",
       link: "",
+      location: "",
       cost: "",
       giftStatusId: 3,
       recipientIds: [10],

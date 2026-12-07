@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Trash2, Users, ExternalLink } from "lucide-react";
+import { ChevronDown, ChevronUp, MapPin, Trash2, Users, ExternalLink } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ interface MobileGiftCardProps {
   isDeleting: boolean;
   onUpdateGift: (
     id: number,
-    updates: { name?: string; gift_status_id?: number; cost?: number },
+    updates: { name?: string; gift_status_id?: number; cost?: number; location?: string },
     options?: { source?: string }
   ) => void;
   onUpdateRecipients: (id: number, recipientIds: number[]) => void;
@@ -90,6 +90,12 @@ export function MobileGiftCard({
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <span className="truncate">For: {recipientNames}</span>
             </div>
+            {gift.location && (
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="truncate">{gift.location}</span>
+              </div>
+            )}
           </div>
           
           <div className="flex items-center gap-2 shrink-0">
@@ -138,6 +144,17 @@ export function MobileGiftCard({
                     source: "mobile_gift_card",
                   })
                 }
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor={`${fieldId}-location`} className="text-xs font-medium text-muted-foreground">Location</label>
+              <TextCell
+                id={`${fieldId}-location`}
+                value={gift.location ?? ""}
+                onChange={(location) => onUpdateGift(gift.id, { location: location.trim() })}
+                placeholder="Where it's stored or hidden..."
+                aria-label={`Location of ${giftLabel}`}
               />
             </div>
 

@@ -84,6 +84,15 @@ describe("quick gift capture screen", () => {
     await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ name: "Better book", recipient_ids: [7], gift_status_id: 2, description: "Hardcover", cost: 24.5 })));
   });
 
+  it("saves an optional location from Advanced", async () => {
+    render(<NewGiftScreen />);
+    await enterDetails();
+    fireEvent.press(screen.getByRole("button", { name: /Advanced/ }));
+    fireEvent.changeText(screen.getByPlaceholderText("Where it's stored or hidden, e.g. basement closet"), "  basement closet, top shelf ");
+    fireEvent.press(screen.getByRole("button", { name: "Add Gift" }));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ location: "basement closet, top shelf" })));
+  });
+
   it("returns to an empty name for another gift and keeps recipient and status", async () => {
     render(<NewGiftScreen />);
     await enterDetails();

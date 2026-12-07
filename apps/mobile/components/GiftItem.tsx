@@ -152,6 +152,18 @@ export function GiftItem({
               {item.description}
             </Text>
           ) : null}
+          {item.location ? (
+            <View
+              accessible
+              accessibilityLabel={`Location: ${item.location}`}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 4 }}
+            >
+              <Ionicons name="location-outline" size={14} color={colors.muted} />
+              <Text style={{ color: colors.muted, fontSize: 13, flexShrink: 1 }} numberOfLines={1}>
+                {item.location}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {item.cost ? (

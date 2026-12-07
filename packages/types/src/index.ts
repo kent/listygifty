@@ -214,6 +214,8 @@ export interface Gift extends BaseEntity {
   is_mine: boolean;
   /** Link to the gift's photo. Older APIs leave it out. */
   photo_url?: string | null;
+  /** Where the giver stored or hid the gift. Private to the gift's list members. Older APIs leave it out. */
+  location?: string | null;
 }
 
 export interface GiftSummary extends BaseEntity {
@@ -231,6 +233,8 @@ export interface CreateGiftRequest {
     name: string;
     description?: string;
     link?: string;
+    /** Blank or null clears it. */
+    location?: string | null;
     cost?: number;
     holiday_id: number;
     gift_status_id: number;
@@ -571,6 +575,7 @@ function searchableGiftValues(gift: Gift): string[] {
     gift.name,
     gift.description,
     gift.link,
+    gift.location,
     gift.cost,
     gift.cost ? `$${gift.cost}` : null,
     gift.gift_status?.name,

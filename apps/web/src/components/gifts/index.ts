@@ -1,4 +1,5 @@
 export { TextCell } from "./TextCell";
+export { LocationCell } from "./LocationCell";
 export { CurrencyCell } from "./CurrencyCell";
 export { StatusCell } from "./StatusCell";
 export { PeopleCell } from "./PeopleCell";

@@ -95,6 +95,8 @@ export interface Gift extends BaseEntity {
   holiday_id: number;
   gift_status_id: number;
   position: number;
+  /** Where the gift is stored or hidden. Private to the gift list's members. */
+  location?: string | null;
   gift_status: GiftStatus;
   holiday: Holiday;
   recipients: Person[];

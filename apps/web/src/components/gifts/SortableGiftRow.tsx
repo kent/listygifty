@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Trash2, Loader2, MoreVertical, Info, Users, ExternalLink } from "lucide-react";
+import { GripVertical, Plus, Trash2, Loader2, MoreVertical, Info, MapPin, Users, ExternalLink } from "lucide-react";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +26,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { TextCell } from "./TextCell";
+import { LocationCell } from "./LocationCell";
 import { CurrencyCell } from "./CurrencyCell";
 import { StatusCell } from "./StatusCell";
 import { PeopleCell } from "./PeopleCell";
@@ -46,7 +47,7 @@ interface SortableGiftRowProps {
   deletingId: number | null;
   onUpdateGift: (
     id: number,
-    updates: { name?: string; gift_status_id?: number; cost?: number },
+    updates: { name?: string; gift_status_id?: number; cost?: number; location?: string },
     options?: { source?: string }
   ) => void;
   onUpdateRecipients: (id: number, recipientIds: number[]) => void;
@@ -74,6 +75,8 @@ export function SortableGiftRow({
   onPersonCreated,
 }: SortableGiftRowProps) {
   const [infoOpen, setInfoOpen] = useState(false);
+  const [locationEditing, setLocationEditing] = useState(false);
+  const openLocationEditorRef = useRef(false);
   const {
     attributes,
     listeners,
@@ -193,6 +196,13 @@ export function SortableGiftRow({
                 })
               }
             />
+            <LocationCell
+              value={gift.location}
+              onChange={(location) => onUpdateGift(gift.id, { location })}
+              giftLabel={giftLabel}
+              editing={locationEditing}
+              onEditingChange={setLocationEditing}
+            />
           </div>
         </div>
       </TableCell>
@@ -225,10 +235,23 @@ export function SortableGiftRow({
               <MoreVertical className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={(event) => {
+              // Open the editor once the menu has given focus back, or it would steal it from the input.
+              if (!openLocationEditorRef.current) return;
+              openLocationEditorRef.current = false;
+              event.preventDefault();
+              setLocationEditing(true);
+            }}
+          >
             <DropdownMenuItem onClick={() => setInfoOpen(true)}>
               <Info className="h-4 w-4 mr-2" />
               Info
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { openLocationEditorRef.current = true; }}>
+              <MapPin className="h-4 w-4 mr-2" />
+              {gift.location ? "Edit location" : "Add location"}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => onInsertGift(gift.id, "above")}>
@@ -296,6 +319,13 @@ export function SortableGiftRow({
             <div>
               <p className="text-sm font-medium text-muted-foreground">Cost</p>
               <p className="text-sm">${parseFloat(gift.cost).toFixed(2)}</p>
+            </div>
+          )}
+
+          {gift.location && (
+            <div>
+              <p className="text-sm font-medium text-muted-foreground">Location</p>
+              <p className="text-sm">{gift.location}</p>
             </div>
           )}
 

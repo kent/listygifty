@@ -202,6 +202,7 @@ export function GiftGrid({
         optimisticGift.gift_status = statuses.find((s) => s.id === updates.gift_status_id) || currentGift.gift_status;
       }
       if (updates.cost !== undefined) optimisticGift.cost = updates.cost?.toString() ?? null;
+      if (updates.location !== undefined) optimisticGift.location = updates.location?.trim() || null;
 
       onGiftsChangeRef.current(allGiftsRef.current.map((g) => (g.id === id ? optimisticGift : g)));
 

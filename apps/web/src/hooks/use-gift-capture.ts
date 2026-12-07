@@ -29,6 +29,7 @@ export function useGiftCapture({
   const [description, setDescription] = useState("");
   const [link, setLink] = useState("");
   const [cost, setCost] = useState("");
+  const [location, setLocation] = useState("");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [savingMode, setSavingMode] = useState<"done" | "another" | null>(null);
   const [addingAnother, setAddingAnother] = useState(false);
@@ -56,6 +57,7 @@ export function useGiftCapture({
         recipient_ids: recipientIds, giver_ids: giverIds, position,
         description: description.trim() || undefined,
         link: normalizeExternalUrl(link) || undefined, cost: parsedCost,
+        location: location.trim() || undefined,
       });
     } catch (err) {
       if (err instanceof ApiError && err.isGiftLimitReached) {
@@ -75,6 +77,7 @@ export function useGiftCapture({
       setDescription("");
       setLink("");
       setCost("");
+      setLocation("");
       setAdvancedOpen(false);
       setAddingAnother(true);
       setStep("name");
@@ -87,7 +90,7 @@ export function useGiftCapture({
 
   return {
     step, setStep, name, setName, recipientIds, setRecipientIds, giverIds, setGiverIds,
-    resolvedStatusId, setStatusId, description, setDescription, link, setLink, cost, setCost,
+    resolvedStatusId, setStatusId, description, setDescription, link, setLink, cost, setCost, location, setLocation,
     advancedOpen, setAdvancedOpen, savingMode, addingAnother, saving, error, canSave, save,
     close: (open: boolean) => { if (!submittingRef.current) onOpenChange(open); },
   };
