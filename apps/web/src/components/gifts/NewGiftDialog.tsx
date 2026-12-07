@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { PeopleCell } from "./PeopleCell";
+import { GIFT_LOCATION_MAX_LENGTH } from "./LocationCell";
 
 import { useGiftCapture, type GiftCaptureOptions } from "@/hooks/use-gift-capture";
 
@@ -27,7 +28,7 @@ function GiftCaptureDialog(props: NewGiftDialogProps) {
   const { people, statuses, onPersonCreated, onOpenChange } = props;
   const {
     step, setStep, name, setName, recipientIds, setRecipientIds, giverIds, setGiverIds,
-    resolvedStatusId, setStatusId, description, setDescription, link, setLink, cost, setCost,
+    resolvedStatusId, setStatusId, description, setDescription, link, setLink, cost, setCost, location, setLocation,
     advancedOpen, setAdvancedOpen, savingMode, addingAnother, saving, error, canSave, save, close,
   } = useGiftCapture(props);
   const carriedNames = addingAnother ? people.filter((person) => recipientIds.includes(person.id)).map((person) => person.name) : [];
@@ -97,7 +98,7 @@ function GiftCaptureDialog(props: NewGiftDialogProps) {
                   <button type="button" aria-expanded={advancedOpen} aria-controls="new-gift-advanced"
                     onClick={() => setAdvancedOpen(!advancedOpen)} className="flex w-full items-center justify-between py-4 text-left">
                     <span><span className="block text-sm font-semibold">Advanced</span>
-                      <span className="mt-1 block text-xs text-muted-foreground">Notes, link, cost, and givers</span></span>
+                      <span className="mt-1 block text-xs text-muted-foreground">Notes, link, cost, location, and givers</span></span>
                     <ChevronDown className={`size-4 transition-transform ${advancedOpen ? "rotate-180" : ""}`} />
                   </button>
                   <div id="new-gift-advanced" hidden={!advancedOpen} className="space-y-4 pt-1">
@@ -112,6 +113,11 @@ function GiftCaptureDialog(props: NewGiftDialogProps) {
                     <div className="space-y-2">
                       <Label htmlFor="new-gift-cost">Cost</Label>
                       <Input id="new-gift-cost" inputMode="decimal" value={cost} onChange={(event) => setCost(event.target.value)} placeholder="0.00" />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="new-gift-location">Location</Label>
+                      <Input id="new-gift-location" value={location} maxLength={GIFT_LOCATION_MAX_LENGTH}
+                        onChange={(event) => setLocation(event.target.value)} placeholder="Where it's stored or hidden, e.g. basement closet" />
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="new-gift-givers">From (Givers)</Label>

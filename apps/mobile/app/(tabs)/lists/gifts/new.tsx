@@ -231,7 +231,7 @@ export default function NewGiftScreen() {
             >
               <View>
                 <Text style={{ color: colors.text, fontSize: 16, fontWeight: "600" }}>Advanced</Text>
-                <Text style={{ color: colors.textTertiary, fontSize: 13, marginTop: 4 }}>Notes, link, cost, and givers</Text>
+                <Text style={{ color: colors.textTertiary, fontSize: 13, marginTop: 4 }}>Notes, link, cost, location, and givers</Text>
               </View>
               <Ionicons name={controller.advancedOpen ? "chevron-up" : "chevron-down"} size={20} color={colors.muted} />
             </TouchableOpacity>
@@ -298,6 +298,25 @@ export default function NewGiftScreen() {
             <Ionicons name="clipboard-outline" size={20} color={colors.primary} />
           </TouchableOpacity>
         </View>
+
+        <Text style={{ color: colors.textTertiary, fontSize: 14, marginBottom: 8 }}>Location</Text>
+        <TextInput
+          placeholder="Where it's stored or hidden, e.g. basement closet"
+          placeholderTextColor={colors.placeholder}
+          value={controller.form.location}
+          onChangeText={(value) => controller.updateField("location", value)}
+          maxLength={255}
+          style={{
+            backgroundColor: colors.input,
+            color: colors.text,
+            padding: 16,
+            borderRadius: 8,
+            marginBottom: 16,
+            fontSize: 16,
+            borderWidth: 1,
+            borderColor: colors.inputBorder,
+          }}
+        />
 
         <Text style={{ color: colors.textTertiary, fontSize: 14, marginBottom: 8 }}>Cost</Text>
         <TextInput

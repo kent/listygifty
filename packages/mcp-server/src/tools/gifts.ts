@@ -2,11 +2,15 @@ import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ApiClient } from "../client.js";
 import type { Gift } from "../types.js";
 
+const LOCATION_DESCRIPTION =
+  'Where the gift is physically stored or hidden, such as "basement closet, top shelf" (max 255 characters). ' +
+  "Private gift-planning detail: shown only to members of the gift list, never to recipients, and never included in emails, wishlists, or exchanges.";
+
 export const giftTools: Tool[] = [
   {
     name: "niftygifty_list_gifts",
     description:
-      "List gifts, optionally filtered by holiday, status, or recipient.",
+      "List gifts, optionally filtered by holiday, status, or recipient. Each gift includes its location (where it is stored or hidden), when set.",
     inputSchema: {
       type: "object",
       properties: {
@@ -20,7 +24,8 @@ export const giftTools: Tool[] = [
   },
   {
     name: "niftygifty_get_gift",
-    description: "Get details of a specific gift.",
+    description:
+      "Get details of a specific gift, including its location (where it is stored or hidden), when set.",
     inputSchema: {
       type: "object",
       properties: {
@@ -34,7 +39,8 @@ export const giftTools: Tool[] = [
   },
   {
     name: "niftygifty_create_gift",
-    description: "Create a new gift entry.",
+    description:
+      "Create a new gift entry. Use location to note where the gift is stored or hidden.",
     inputSchema: {
       type: "object",
       properties: {
@@ -49,6 +55,11 @@ export const giftTools: Tool[] = [
         link: {
           type: "string",
           description: "URL to purchase the gift",
+        },
+        location: {
+          type: "string",
+          maxLength: 255,
+          description: LOCATION_DESCRIPTION,
         },
         cost: {
           type: "number",
@@ -78,7 +89,8 @@ export const giftTools: Tool[] = [
   },
   {
     name: "niftygifty_update_gift",
-    description: "Update an existing gift.",
+    description:
+      "Update an existing gift, including its location (where it is stored or hidden). Only the fields provided are changed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -97,6 +109,11 @@ export const giftTools: Tool[] = [
         link: {
           type: "string",
           description: "New purchase URL",
+        },
+        location: {
+          type: ["string", "null"],
+          maxLength: 255,
+          description: `${LOCATION_DESCRIPTION} Send an empty string or null to clear it.`,
         },
         cost: {
           type: "number",
@@ -187,6 +204,7 @@ export async function handleGiftTool(
       };
       if (args.description) giftData.description = args.description;
       if (args.link) giftData.link = args.link;
+      if (args.location) giftData.location = args.location;
       if (args.cost) giftData.cost = args.cost;
       if (args.recipient_ids) giftData.recipient_ids = args.recipient_ids;
       if (args.giver_ids) giftData.giver_ids = args.giver_ids;
@@ -205,6 +223,7 @@ export async function handleGiftTool(
       if (args.description !== undefined)
         updateData.description = args.description;
       if (args.link !== undefined) updateData.link = args.link;
+      if (args.location !== undefined) updateData.location = args.location;
       if (args.cost !== undefined) updateData.cost = args.cost;
       if (args.gift_status_id !== undefined)
         updateData.gift_status_id = args.gift_status_id;

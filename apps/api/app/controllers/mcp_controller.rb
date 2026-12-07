@@ -26,6 +26,10 @@ class McpController < ApplicationController
     update_wishlist update_wishlist_item
   ].freeze
 
+  GIFT_LOCATION = "Where the gift is physically stored or hidden, such as \"basement closet, top shelf\" (up to #{Gift::LOCATION_MAX_LENGTH} characters). " \
+    "Private gift-planning detail: shown only to members of the Gift List, never to recipients, and never included in emails, " \
+    "wishlists, or exchanges.".freeze
+
   PHOTO_ON_CREATE = "To attach a picture, such as a photo the user took in a store, a screenshot, or a product image, " \
     "send photo with a url or base64 data; a name is still required. With a product link and no photo, Listy Gifty " \
     "pulls the product's main picture from that page in the background (the response says photo_fetch_queued: true); " \
@@ -457,7 +461,7 @@ class McpController < ApplicationController
 
       # Gift tools
       "list_gifts" => {
-        description: "List the gift ideas and planned gifts in a Gift List, with their recipients, givers, cost, status, and photo_url, a link to the gift's photo when it has one.",
+        description: "List the gift ideas and planned gifts in a Gift List, with their recipients, givers, cost, status, location (where the gift is stored or hidden), and photo_url, a link to the gift's photo when it has one.",
         scope: "read",
         schema: { type: "object", properties: { holiday_id: { type: "integer" } }, required: [ "holiday_id" ] },
         handler: ->(args) {
@@ -466,7 +470,7 @@ class McpController < ApplicationController
         }
       },
       "create_gift" => {
-        description: "Add a gift idea to a Gift List. Use recipient_ids from list_people to say who the gift is for. #{PHOTO_ON_CREATE} If the Gift List is shared, its other members may get an email about the new gift.",
+        description: "Add a gift idea to a Gift List. Use recipient_ids from list_people to say who the gift is for. Use location to note where the gift is stored or hidden. #{PHOTO_ON_CREATE} If the Gift List is shared, its other members may get an email about the new gift; the email never includes the location.",
         scope: "write",
         schema: {
           type: "object",
@@ -475,6 +479,7 @@ class McpController < ApplicationController
             name: { type: "string" },
             description: { type: "string" },
             link: { type: "string" },
+            location: gift_location_property,
             cost: { type: "number" },
             gift_status_id: { type: "integer" },
             recipient_ids: { type: "array", items: { type: "integer" }, maxItems: 100, uniqueItems: true },
@@ -493,13 +498,13 @@ class McpController < ApplicationController
         }
       },
       "get_gift" => {
-        description: "Get one gift from a Gift List, with its recipients, givers, cost, link, status, and photo_url, a link to the gift's photo when it has one.",
+        description: "Get one gift from a Gift List, with its recipients, givers, cost, link, status, location (where the gift is stored or hidden), and photo_url, a link to the gift's photo when it has one.",
         scope: "read",
         schema: tool_schema({ gift_id: integer_property("Gift ID") }, [ "gift_id" ]),
         handler: ->(args) { GiftBlueprint.render_as_hash(find_gift(args["gift_id"]), current_user: @current_user) }
       },
       "update_gift" => {
-        description: "Change a gift in a Gift List, such as its name, cost, link, status, recipients, givers, or photo. Only the fields provided are changed. #{PHOTO_ON_UPDATE}",
+        description: "Change a gift in a Gift List, such as its name, cost, link, status, recipients, givers, photo, or location (where it is stored or hidden; send an empty string or null to clear it). Only the fields provided are changed. #{PHOTO_ON_UPDATE}",
         scope: "write",
         schema: gift_update_schema,
         handler: ->(args) { update_gift_from_mcp(args) }
@@ -1128,6 +1133,11 @@ class McpController < ApplicationController
     { type: "integer" }.tap { |property| property[:description] = description if description }
   end
 
+  def gift_location_property(clearable: false)
+    description = clearable ? "#{GIFT_LOCATION} Send an empty string or null to clear it." : GIFT_LOCATION
+    { type: clearable ? %w[string null] : "string", maxLength: Gift::LOCATION_MAX_LENGTH, description: description }
+  end
+
   def id_property(description)
     { oneOf: [ { type: "integer" }, { type: "string" } ], description: description }
   end
@@ -1239,6 +1249,7 @@ class McpController < ApplicationController
       name: string_property,
       description: string_property,
       link: string_property("Product URL"),
+      location: gift_location_property(clearable: true),
       cost: { type: "number" },
       holiday_id: integer_property("Holiday ID"),
       gift_status_id: integer_property("Gift status ID"),
@@ -1518,6 +1529,7 @@ class McpController < ApplicationController
       name: gift.name,
       description: gift.description,
       link: gift.link,
+      location: gift.location,
       cost: gift.cost&.to_f,
       status: gift.gift_status&.name,
       photo_url: gift.photo_url,

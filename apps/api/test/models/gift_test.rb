@@ -18,6 +18,32 @@ class GiftTest < ActiveSupport::TestCase
     assert gift.valid?
   end
 
+  test "location is optional, trimmed, and treats blank as none" do
+    gift = gifts(:sweater)
+    assert_nil gift.location
+
+    gift.location = "  basement closet, top shelf  "
+    assert gift.valid?
+    assert_equal "basement closet, top shelf", gift.location
+
+    [ "", "   ", nil ].each do |blank|
+      gift.location = blank
+      assert gift.valid?
+      assert_nil gift.location
+    end
+  end
+
+  test "location is limited to 255 characters" do
+    gift = gifts(:sweater)
+
+    gift.location = "l" * Gift::LOCATION_MAX_LENGTH
+    assert gift.valid?
+
+    gift.location = "l" * (Gift::LOCATION_MAX_LENGTH + 1)
+    assert_not gift.valid?
+    assert gift.errors[:location].any?
+  end
+
   test "belongs to holiday" do
     gift = gifts(:sweater)
     assert_equal holidays(:christmas), gift.holiday

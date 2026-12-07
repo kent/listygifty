@@ -525,6 +525,52 @@ class McpControllerTest < ActionDispatch::IntegrationTest
     assert_equal own_address.id, updated["default_shipping_address_id"]
   end
 
+  test "gift tools accept, return, and clear a location" do
+    holiday = @workspace.holidays.create!(name: "Location occasion", date: 2.months.from_now)
+    holiday.holiday_users.create!(user: @user, role: "owner")
+
+    created = tool_payload(call_tool("create_gift", { holiday_id: holiday.id, name: "Drone", location: "basement closet, top shelf" }))
+    assert_equal "basement closet, top shelf", created["location"]
+    assert_equal "basement closet, top shelf", tool_payload(call_tool("get_gift", { gift_id: created["id"] }))["location"]
+    listed = tool_payload(call_tool("list_gifts", { holiday_id: holiday.id }))
+    assert_equal [ "basement closet, top shelf" ], listed.pluck("location")
+
+    unrelated = tool_payload(call_tool("update_gift", { gift_id: created["id"], name: "Drone Pro" }))
+    assert_equal "basement closet, top shelf", unrelated["location"]
+
+    moved = tool_payload(call_tool("update_gift", { gift_id: created["id"], location: "garage workbench" }))
+    assert_equal "garage workbench", moved["location"]
+
+    [ "", nil ].each do |clearing|
+      call_tool("update_gift", { gift_id: created["id"], location: "attic" })
+      cleared = tool_payload(call_tool("update_gift", { gift_id: created["id"], location: clearing }))
+      assert_nil cleared["location"]
+      assert_nil Gift.find(created["id"]).location
+    end
+
+    too_long = call_tool("update_gift", { gift_id: created["id"], location: "l" * 256 })
+    assert too_long["isError"]
+    assert_match(/too long/, tool_payload(too_long).fetch("error"))
+    too_long_on_create = call_tool("create_gift", { holiday_id: holiday.id, name: "Long", location: "l" * 256 })
+    assert too_long_on_create["isError"]
+  end
+
+  test "gift tool descriptions explain what location is for and that it stays private" do
+    post "/mcp", params: { jsonrpc: "2.0", method: "tools/list", id: 1 }.to_json,
+      headers: auth_headers.merge("Content-Type" => "application/json")
+    tools = JSON.parse(response.body).dig("result", "tools").index_by { |tool| tool["name"] }
+
+    %w[create_gift update_gift].each do |name|
+      property = tools.fetch(name).dig("inputSchema", "properties", "location")
+      assert_equal 255, property["maxLength"], name
+      assert_match(/stored or hidden/, property["description"], name)
+      assert_match(/never/, property["description"], name)
+      assert_match(/location/, tools.fetch(name)["description"], name)
+    end
+    assert_includes tools.fetch("update_gift").dig("inputSchema", "properties", "location", "type"), "null"
+    %w[list_gifts get_gift].each { |name| assert_match(/location/, tools.fetch(name)["description"], name) }
+  end
+
   test "gift mutations reject inaccessible holidays and people before writing" do
     own_holiday = @workspace.holidays.create!(name: "Own occasion", date: 2.months.from_now)
     own_holiday.holiday_users.create!(user: @user, role: "owner")

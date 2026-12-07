@@ -65,7 +65,7 @@ class GiftsController < ApplicationController
   end
 
   def gift_params
-    params.require(:gift).permit(:name, :description, :link, :cost, :holiday_id, :gift_status_id, :position, recipient_ids: [], giver_ids: [])
+    params.require(:gift).permit(:name, :description, :link, :location, :cost, :holiday_id, :gift_status_id, :position, recipient_ids: [], giver_ids: [])
   end
 
   def render_gift_limit(message)

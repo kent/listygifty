@@ -12,6 +12,7 @@ export interface GiftFormValues {
   name: string;
   description: string;
   link: string;
+  location: string;
   cost: string;
   giftStatusId: number | null;
   recipientIds: number[];
@@ -27,6 +28,7 @@ export const EMPTY_GIFT_FORM_VALUES: GiftFormValues = {
   name: "",
   description: "",
   link: "",
+  location: "",
   cost: "",
   giftStatusId: null,
   recipientIds: [],
@@ -38,6 +40,7 @@ export function buildGiftFormValues(gift: Gift): GiftFormValues {
     name: gift.name,
     description: gift.description || "",
     link: gift.link || "",
+    location: gift.location || "",
     cost: gift.cost || "",
     giftStatusId: gift.gift_status_id,
     recipientIds: gift.recipients.map((recipient) => recipient.id),
@@ -69,6 +72,8 @@ function buildSharedGiftPayload(
     name: trim(values.name),
     description: trimOrUndefined(values.description),
     link: trimOrUndefined(normalizeExternalUrl(values.link)),
+    // Always sent, so an empty field clears the location on update.
+    location: trim(values.location),
     cost: parseOptionalDecimal(values.cost),
     gift_status_id: giftStatusId,
     recipient_ids: values.recipientIds.length > 0 ? values.recipientIds : undefined,
@@ -113,6 +118,7 @@ export function giftFormHasChanges(gift: Gift | null, values: GiftFormValues): b
     values.name !== gift.name ||
     values.description !== (gift.description || "") ||
     values.link !== (gift.link || "") ||
+    values.location !== (gift.location || "") ||
     values.cost !== (gift.cost || "") ||
     values.giftStatusId !== gift.gift_status_id ||
     !areIdListsEqual(values.recipientIds, gift.recipients.map((recipient) => recipient.id)) ||

@@ -25,7 +25,7 @@ const gift = {
 
 function renderRow(
   overrides: Partial<Gift> = {},
-  rowProps: { showAddresses?: boolean; addresses?: Address[] } = {}
+  rowProps: { showAddresses?: boolean; addresses?: Address[]; onUpdateGift?: React.ComponentProps<typeof SortableGiftRow>["onUpdateGift"] } = {}
 ) {
   render(
     <DndContext>
@@ -38,7 +38,7 @@ function renderRow(
             addresses={rowProps.addresses ?? []}
             showAddresses={rowProps.showAddresses ?? false}
             deletingId={null}
-            onUpdateGift={vi.fn()}
+            onUpdateGift={rowProps.onUpdateGift ?? vi.fn()}
             onUpdateRecipients={vi.fn()}
             onUpdateGivers={vi.fn()}
             onUpdateRecipientAddress={vi.fn()}
@@ -135,5 +135,33 @@ describe("gift row controls", () => {
     renderRow({ name: "" });
     expect(screen.getByRole("button", { name: "Actions for untitled gift" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reorder untitled gift" })).toBeTruthy();
+  });
+});
+
+describe("gift row location", () => {
+  it("adds nothing to a gift without a location", () => {
+    renderRow();
+    expect(screen.queryByText(/closet/)).toBeNull();
+    expect(screen.queryByRole("textbox", { name: /Location of/ })).toBeNull();
+  });
+
+  it("shows a set location under the name and saves an edit", () => {
+    const onUpdateGift = vi.fn();
+    renderRow({ location: "basement closet, top shelf" }, { onUpdateGift });
+    fireEvent.click(screen.getByRole("button", { name: /^Location of Lego set: basement closet, top shelf/ }));
+    const input = screen.getByRole("textbox", { name: "Location of Lego set" });
+    fireEvent.change(input, { target: { value: "attic" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onUpdateGift).toHaveBeenCalledWith(1, { location: "attic" });
+  });
+
+  it("clears a location by emptying the field", () => {
+    const onUpdateGift = vi.fn();
+    renderRow({ location: "garage" }, { onUpdateGift });
+    fireEvent.click(screen.getByRole("button", { name: /^Location of Lego set: garage/ }));
+    const input = screen.getByRole("textbox", { name: "Location of Lego set" });
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(onUpdateGift).toHaveBeenCalledWith(1, { location: "" });
   });
 });

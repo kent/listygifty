@@ -43,6 +43,57 @@ class GiftsApiTest < ActionDispatch::IntegrationTest
     assert_response :created
   end
 
+  test "create stores a location and returns it" do
+    post gifts_path,
+      headers: @auth_headers,
+      params: { gift: { name: "Hidden gift", holiday_id: @holiday.id, gift_status_id: @status.id, location: " basement closet, top shelf " } },
+      as: :json
+
+    assert_response :created
+    assert_equal "basement closet, top shelf", json_response["location"]
+
+    get gift_path(json_response["id"]), headers: @auth_headers, as: :json
+    assert_equal "basement closet, top shelf", json_response["location"]
+    get gifts_path(holiday_id: @holiday.id), headers: @auth_headers, as: :json
+    assert_includes json_response.pluck("location"), "basement closet, top shelf"
+  end
+
+  test "a gift without a location returns null" do
+    get gift_path(gifts(:sweater)), headers: @auth_headers, as: :json
+
+    assert json_response.key?("location")
+    assert_nil json_response["location"]
+  end
+
+  test "update sets, keeps, and clears the location" do
+    gift = gifts(:sweater)
+
+    patch gift_path(gift), headers: @auth_headers, params: { gift: { location: "garage" } }, as: :json
+    assert_response :success
+    assert_equal "garage", json_response["location"]
+
+    patch gift_path(gift), headers: @auth_headers, params: { gift: { name: "Renamed" } }, as: :json
+    assert_equal "garage", gift.reload.location
+
+    patch gift_path(gift), headers: @auth_headers, params: { gift: { location: "   " } }, as: :json
+    assert_response :success
+    assert_nil json_response["location"]
+    assert_nil gift.reload.location
+
+    patch gift_path(gift), headers: @auth_headers, params: { gift: { location: "attic" } }, as: :json
+    patch gift_path(gift), headers: @auth_headers, params: { gift: { location: nil } }, as: :json
+    assert_nil gift.reload.location
+  end
+
+  test "a location over 255 characters is rejected" do
+    gift = gifts(:sweater)
+
+    patch gift_path(gift), headers: @auth_headers, params: { gift: { location: "l" * 256 } }, as: :json
+
+    assert_response :unprocessable_entity
+    assert_nil gift.reload.location
+  end
+
   test "create assigns recipient default shipping address" do
     business_workspace = Workspace.create!(
       name: "Business",

@@ -116,3 +116,48 @@ describe("mobile gift card control names", () => {
     expect(screen.getByRole("button", { name: "Edit cost of Lego set: $24.50" })).toBeTruthy();
   });
 });
+
+describe("mobile gift card location", () => {
+  it("shows nothing about location when none is set", () => {
+    renderCard();
+    expect(screen.queryByText(/closet/)).toBeNull();
+    expand();
+    expect((screen.getByLabelText("Location of Lego set") as HTMLElement).textContent).toBe("Where it's stored or hidden...");
+  });
+
+  it("shows a set location on the collapsed card", () => {
+    renderCard({ location: "basement closet, top shelf" });
+    expect(screen.getByText("basement closet, top shelf")).toBeTruthy();
+  });
+
+  function editLocation(next: string) {
+    const onUpdateGift = vi.fn();
+    render(
+      <MobileGiftCard
+        gift={{ ...gift, location: "garage" }}
+        people={[]}
+        statuses={[{ id: 1, name: "Idea" }] as GiftStatus[]}
+        isDeleting={false}
+        onUpdateGift={onUpdateGift}
+        onUpdateRecipients={vi.fn()}
+        onUpdateGivers={vi.fn()}
+        onRequestDelete={vi.fn()}
+        onPersonCreated={vi.fn()}
+      />
+    );
+    expand();
+    fireEvent.click(screen.getByLabelText("Location of Lego set: garage"));
+    const input = screen.getByLabelText("Location of Lego set");
+    fireEvent.change(input, { target: { value: next } });
+    fireEvent.blur(input);
+    return onUpdateGift;
+  }
+
+  it("saves an edited location trimmed", () => {
+    expect(editLocation("  attic ")).toHaveBeenCalledWith(1, { location: "attic" });
+  });
+
+  it("clears the location when the field is emptied", () => {
+    expect(editLocation("")).toHaveBeenCalledWith(1, { location: "" });
+  });
+});

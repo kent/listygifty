@@ -56,6 +56,19 @@ describe("GiftItem", () => {
     expect(screen.getByText("Nintendo Switch")).toBeTruthy();
   });
 
+  it("shows where a gift is stored when a location is set", () => {
+    render(<GiftItem item={{ ...mockGift, location: "basement closet, top shelf" }} />);
+    expect(screen.getByText("basement closet, top shelf")).toBeTruthy();
+    expect(screen.getByLabelText("Location: basement closet, top shelf")).toBeTruthy();
+  });
+
+  it("shows nothing about location when none is set", () => {
+    render(<GiftItem item={{ ...mockGift, location: null }} />);
+    expect(screen.queryByLabelText(/^Location:/)).toBeNull();
+    render(<GiftItem item={mockGift} />);
+    expect(screen.queryByLabelText(/^Location:/)).toBeNull();
+  });
+
   it("renders the description", () => {
     render(<GiftItem item={mockGift} />);
     expect(screen.getByText("Gaming console")).toBeTruthy();

@@ -2,7 +2,7 @@ module Gifts
   class MutationService
     class LimitExceeded < StandardError; end
 
-    SCALAR_ATTRIBUTES = %w[name description link cost position].freeze
+    SCALAR_ATTRIBUTES = %w[name description link location cost position].freeze
 
     def initialize(user)
       @user = user

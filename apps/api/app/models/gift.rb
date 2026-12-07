@@ -1,6 +1,8 @@
 class Gift < ApplicationRecord
   include HasPhoto
 
+  LOCATION_MAX_LENGTH = 255
+
   # What GiftBlueprint renders, including the people nested inside each gift.
   RENDER_INCLUDES = [
     :gift_status,
@@ -27,6 +29,10 @@ class Gift < ApplicationRecord
   validates :name, presence: true, length: { maximum: 500 }
   validates :description, length: { maximum: 5_000 }, allow_blank: true
   validates :link, length: { maximum: 2_048 }, allow_blank: true
+  validates :location, length: { maximum: LOCATION_MAX_LENGTH }
+
+  # Where the giver stored or hid the gift. Blank means none.
+  normalizes :location, with: ->(value) { value.strip.presence }
 
   # NOTE: Explicitly use `by_position` scope where ordering is needed
   # Avoid default_scope as it causes unexpected behavior in joins/associations
