@@ -1,0 +1,23 @@
+<%= @holiday.name %>
+<%= @status_date %>
+
+<% if @nudge.present? -%>
+<%= @nudge %>
+<% end -%>
+<%= @summary.upcase_first %> · <%= @progress %>
+<% @sections.each do |section| -%>
+
+<%= section.title.upcase %> · <%= section.gifts.size %>
+<%= section.hint %>
+<% GiftListStatus.by_recipient(section.gifts).each do |recipient, recipient_gifts| -%>
+
+<%= recipient %>
+<% recipient_gifts.each do |gift| -%>
+• <%= gift.name %><%= " · from #{gift.givers.map(&:name).join(', ')}" if gift.givers.any? %><%= " [#{gift.gift_status.name}]" if section.key == :waiting %>
+<% end -%>
+<% end -%>
+<% end -%>
+
+Open list: <%= @list_url %>
+
+You get this each morning<%= " for the last #{GiftListStatus::STARTS_DAYS_OUT} days before #{@holiday.name}" if @status.days_left %>, while there are gifts to sort out. To stop it, open the list and choose Notifications.

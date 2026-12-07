@@ -3,12 +3,24 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Holiday } from "@niftygifty/types";
 import { GiftNotificationsDialog } from "./GiftNotificationsDialog";
 
-const mocks = vi.hoisted(() => ({ updateNotifications: vi.fn(), toastError: vi.fn() }));
+const mocks = vi.hoisted(() => ({ updateNotifications: vi.fn(), updateDailyStatusEmail: vi.fn(), toastError: vi.fn() }));
 
-vi.mock("@/services", () => ({ holidaysService: { updateNotifications: mocks.updateNotifications } }));
+vi.mock("@/services", () => ({
+  holidaysService: {
+    updateNotifications: mocks.updateNotifications,
+    updateDailyStatusEmail: mocks.updateDailyStatusEmail,
+  },
+}));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: mocks.toastError } }));
 
-const holiday = { id: 3, name: "Christmas", gift_notifications: "daily", collaborator_count: 2 } as Holiday;
+const holiday = {
+  id: 3,
+  name: "Christmas",
+  date: "2026-12-25",
+  gift_notifications: "daily",
+  daily_status_email: false,
+  collaborator_count: 2,
+} as Holiday;
 
 function openDialog(onUpdated = vi.fn(), list: Holiday = holiday) {
   render(<GiftNotificationsDialog holiday={list} onUpdated={onUpdated} />);
@@ -18,6 +30,7 @@ function openDialog(onUpdated = vi.fn(), list: Holiday = holiday) {
 
 beforeEach(() => {
   mocks.updateNotifications.mockReset();
+  mocks.updateDailyStatusEmail.mockReset();
   mocks.toastError.mockReset();
 });
 
@@ -53,5 +66,41 @@ describe("new gift emails setting", () => {
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalled());
     expect(onUpdated).not.toHaveBeenCalled();
+  });
+});
+
+describe("daily status email setting", () => {
+  it("is off until you turn it on, and stays open so you can see it took", async () => {
+    const updated = { ...holiday, daily_status_email: true } as Holiday;
+    mocks.updateDailyStatusEmail.mockResolvedValue(updated);
+    const onUpdated = openDialog();
+    const toggle = screen.getByRole("switch", { name: /Daily status email/ });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/last 20 days/)).toBeTruthy();
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(updated));
+    expect(mocks.updateDailyStatusEmail).toHaveBeenCalledWith(3, true);
+    expect(screen.getByRole("switch", { name: /Daily status email/ })).toBeTruthy();
+  });
+
+  it("turns off again", async () => {
+    mocks.updateDailyStatusEmail.mockResolvedValue({ ...holiday, daily_status_email: false });
+    openDialog(vi.fn(), { ...holiday, daily_status_email: true });
+    const toggle = screen.getByRole("switch", { name: /Daily status email/ });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(mocks.updateDailyStatusEmail).toHaveBeenCalledWith(3, false));
+  });
+
+  it("is the only setting on a list you haven't shared", () => {
+    openDialog(vi.fn(), { ...holiday, date: null, collaborator_count: 1 });
+
+    expect(screen.getByRole("switch", { name: /Daily status email/ })).toBeTruthy();
+    expect(screen.queryByText(/last 20 days/)).toBeNull();
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
   });
 });

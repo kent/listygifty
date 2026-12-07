@@ -85,9 +85,15 @@ class HolidaysController < ApplicationController
   # Changes only the current user's own setting for this list.
   def notifications
     membership = @holiday.holiday_users.find { |holiday_user| holiday_user.user_id == current_user.id }
-    setting = HolidayUser.normalize_gift_notifications(params.require(:gift_notifications))
+    changes = {}
+    if params.key?(:daily_status_email)
+      changes[:daily_status_email] = ActiveModel::Type::Boolean.new.cast(params[:daily_status_email])
+    end
+    if params.key?(:gift_notifications) || changes.empty?
+      changes[:gift_notifications] = HolidayUser.normalize_gift_notifications(params.require(:gift_notifications))
+    end
 
-    if membership.update(gift_notifications: setting)
+    if membership.update(changes)
       render json: HolidayBlueprint.render(@holiday, current_user: current_user)
     else
       render json: { errors: membership.errors.full_messages }, status: :unprocessable_entity

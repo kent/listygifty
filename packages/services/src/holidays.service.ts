@@ -22,6 +22,8 @@ export interface HolidaysService {
   removeCollaborator(holidayId: number, userId: number): Promise<void>;
   /** Changes only your own setting for this list. */
   updateNotifications(id: number, giftNotifications: GiftNotificationSetting): Promise<Holiday>;
+  /** Turns your own morning status email for this list on or off. */
+  updateDailyStatusEmail(id: number, enabled: boolean): Promise<Holiday>;
 }
 
 export function createHolidaysService(client: ApiClient): HolidaysService {
@@ -76,6 +78,10 @@ export function createHolidaysService(client: ApiClient): HolidaysService {
 
     updateNotifications(id: number, giftNotifications: GiftNotificationSetting) {
       return client.patch<Holiday>(`/holidays/${id}/notifications`, { gift_notifications: giftNotifications });
+    },
+
+    updateDailyStatusEmail(id: number, enabled: boolean) {
+      return client.patch<Holiday>(`/holidays/${id}/notifications`, { daily_status_email: enabled });
     },
   };
 }

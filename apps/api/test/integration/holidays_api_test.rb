@@ -217,6 +217,25 @@ class HolidaysApiTest < ActionDispatch::IntegrationTest
     assert_equal "off", json_response.find { |h| h["id"] == holiday.id }["gift_notifications"]
   end
 
+  test "notifications turns the daily status email on and off for you alone" do
+    holiday = holidays(:christmas)
+
+    get holidays_path, headers: @auth_headers, as: :json
+    assert_equal false, json_response.find { |h| h["id"] == holiday.id }["daily_status_email"]
+
+    patch notifications_holiday_path(holiday), params: { daily_status_email: true }, headers: @auth_headers, as: :json
+
+    assert_response :success
+    assert_equal true, json_response["daily_status_email"]
+    assert_equal "daily", json_response["gift_notifications"]
+    assert holiday_users(:user_one_christmas).reload.daily_status_email
+    assert_not holiday_users(:user_two_christmas).reload.daily_status_email
+
+    patch notifications_holiday_path(holiday), params: { daily_status_email: false }, headers: @auth_headers, as: :json
+    assert_equal false, json_response["daily_status_email"]
+    assert_not holiday_users(:user_one_christmas).reload.daily_status_email
+  end
+
   test "notifications treats the legacy instant setting as daily" do
     holiday = holidays(:christmas)
     membership = holiday_users(:user_one_christmas)
