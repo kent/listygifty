@@ -27,44 +27,39 @@ import {
 } from "@/components/ui/select";
 import { Plus, Trash2, Save, Users, Gift as GiftIcon, GripVertical } from "lucide-react";
 import { toast } from "sonner";
-import type { Gift, Person, MatchArrangement, MatchSlot, MatchGrouping, GiftStatus } from "@niftygifty/types";
+import {
+  MATCH_MAX_PEOPLE,
+  type Gift,
+  type Person,
+  type MatchArrangement,
+  type MatchSlot,
+  type MatchGrouping,
+  type GiftStatus,
+} from "@niftygifty/types";
 import { DraggableGift } from "./DraggableGift";
 import { DroppableSlot } from "./DroppableSlot";
 import { GroupManageModal } from "./GroupManageModal";
 import { SharedGiftEditDialog } from "./SharedGiftEditDialog";
 import { AddGiftForPersonDialog } from "./AddGiftForPersonDialog";
-import { combineItems, placeItem, toSlotPayload, type MatchDisplayItem } from "./match-slots";
+import {
+  combineItems,
+  giftCost,
+  giftItem,
+  groupItem,
+  placeItem,
+  toSlotPayload,
+  type MatchDisplayItem,
+} from "./match-slots";
 
 export type { MatchDisplayItem } from "./match-slots";
 
-const MAX_PEOPLE = 4;
+const MAX_PEOPLE = MATCH_MAX_PEOPLE;
 const MAX_ROWS = 10;
 const UNDO_MS = 10_000;
 
 // Drop where the finger or cursor is. Keyboard drags have no pointer, so they use the dragged card.
 const collisionDetection: CollisionDetection = (args) =>
   args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
-
-function giftCost(gift: Gift | undefined) {
-  return gift?.cost ? parseFloat(gift.cost) : 0;
-}
-
-function giftItem(gift: Gift, personId: number): MatchDisplayItem {
-  return { id: `gift-${gift.id}`, kind: "gift", personId, name: gift.name, cost: giftCost(gift), giftIds: [gift.id] };
-}
-
-function groupItem(group: MatchGrouping, personId: number, giftsById: Map<number, Gift>): MatchDisplayItem {
-  const members = group.gift_ids.map((id) => giftsById.get(id)).filter((g): g is Gift => !!g);
-  return {
-    id: `group-${group.id}`,
-    groupId: group.id,
-    kind: "group",
-    personId,
-    name: group.label || members.map((g) => g.name).join(" + "),
-    cost: members.reduce((sum, g) => sum + giftCost(g), 0),
-    giftIds: group.gift_ids,
-  };
-}
 
 interface MatchWorkspaceProps {
   holidayId: number;

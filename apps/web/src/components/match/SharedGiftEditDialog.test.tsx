@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { Gift, Person } from "@niftygifty/types";
+import type { Gift, GiftStatus, Person } from "@niftygifty/types";
 import { toast } from "sonner";
 import { giftsService } from "@/services";
 import { darkOnlyClasses } from "@/test/dark-only";
@@ -12,6 +12,21 @@ vi.mock("@/services", () => ({
   peopleService: { create: vi.fn() },
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+// Radix Select needs pointer capture, which jsdom lacks. A native select has the same contract.
+vi.mock("@/components/gifts/StatusCell", () => ({
+  StatusCell: ({ id, value, statuses, onChange }: {
+    id?: string;
+    value: number;
+    statuses: GiftStatus[];
+    onChange: (id: number) => void;
+  }) => (
+    <select id={id} value={value} onChange={(event) => onChange(Number(event.target.value))}>
+      {statuses.map((status) => (
+        <option key={status.id} value={status.id}>{status.name}</option>
+      ))}
+    </select>
+  ),
+}));
 
 const people = [{ id: 7, name: "Alex" }, { id: 8, name: "Sam" }, { id: 9, name: "Priya" }] as Person[];
 const gift = {
@@ -196,6 +211,61 @@ describe("shared gift dialog", () => {
       expect(dialog.getByText("$40")).toBeTruthy();
       expect(dialog.getByText("Idea")).toBeTruthy();
       expect(dialog.getByRole("link", { name: "View link" }).getAttribute("href")).toBe("https://example.com/lego");
+    });
+  });
+
+  describe("status", () => {
+    const statuses = [{ id: 1, name: "Idea" }, { id: 2, name: "Purchased" }] as GiftStatus[];
+    const withStatus = { ...gift, gift_status_id: 1 } as Gift;
+
+    function renderWithStatuses() {
+      const onGiftUpdated = vi.fn();
+      render(
+        <SharedGiftEditDialog
+          gift={withStatus}
+          people={people}
+          statuses={statuses}
+          open
+          onOpenChange={vi.fn()}
+          onGiftUpdated={onGiftUpdated}
+          onPersonCreated={vi.fn()}
+        />
+      );
+      return { onGiftUpdated, select: screen.getByLabelText("Status") as HTMLSelectElement };
+    }
+
+    beforeEach(() => {
+      vi.mocked(giftsService.update).mockReset();
+      vi.mocked(toast.error).mockReset();
+    });
+
+    it("is read-only when the dialog isn't given the list's statuses", () => {
+      renderDialog();
+      expect(screen.queryByLabelText("Status")).toBeNull();
+      expect(within(screen.getByRole("dialog")).getByText("Idea")).toBeTruthy();
+    });
+
+    it("saves a new status and hands back the updated gift", async () => {
+      const updated = { ...withStatus, gift_status_id: 2 } as Gift;
+      vi.mocked(giftsService.update).mockResolvedValue(updated);
+      const { onGiftUpdated, select } = renderWithStatuses();
+
+      fireEvent.change(select, { target: { value: "2" } });
+
+      await waitFor(() => expect(giftsService.update).toHaveBeenCalledWith(1, { gift_status_id: 2 }));
+      await waitFor(() => expect(onGiftUpdated).toHaveBeenCalledWith(updated));
+      expect(select.value).toBe("2");
+    });
+
+    it("goes back to the saved status when the save fails", async () => {
+      vi.mocked(giftsService.update).mockRejectedValue(new Error("offline"));
+      const { onGiftUpdated, select } = renderWithStatuses();
+
+      fireEvent.change(select, { target: { value: "2" } });
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to update status"));
+      await waitFor(() => expect(select.value).toBe("1"));
+      expect(onGiftUpdated).not.toHaveBeenCalled();
     });
   });
 });

@@ -2,17 +2,13 @@
 
 import { parseCalendarDate } from "@/lib/dates";
 
-import { useEffect, useState, useCallback } from "react";
-import { useRouter, useParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
-import { useAuth } from "@/contexts/auth-context";
-import { holidaysService, giftsService, peopleService, matchArrangementsService, giftStatusesService } from "@/services";
-import { signInUrlForCurrentPage } from "@/lib/sign-in-redirect";
 import { AppHeader } from "@/components/layout";
 import { MatchWorkspace } from "@/components/match";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Calendar } from "lucide-react";
-import type { Holiday, Gift, Person, MatchArrangement, GiftStatus } from "@niftygifty/types";
+import { useMatchData } from "@/hooks/use-match-data";
+import { ArrowLeft, Calendar, LayoutGrid } from "lucide-react";
 
 function getHolidayIcon(icon?: string | null) {
   const icons: Record<string, string> = {
@@ -30,58 +26,24 @@ function getHolidayIcon(icon?: string | null) {
 }
 
 export default function MatchPage() {
-  const { isAuthenticated, isLoading: authLoading, user, signOut } = useAuth();
-  const router = useRouter();
   const params = useParams();
   const holidayId = Number(params.holidayId);
+  const {
+    user,
+    signOut,
+    loading,
+    error,
+    holiday,
+    gifts,
+    setGifts,
+    people,
+    setPeople,
+    statuses,
+    arrangement,
+    setArrangement,
+  } = useMatchData(holidayId);
 
-  const [holiday, setHoliday] = useState<Holiday | null>(null);
-  const [gifts, setGifts] = useState<Gift[]>([]);
-  const [people, setPeople] = useState<Person[]>([]);
-  const [statuses, setStatuses] = useState<GiftStatus[]>([]);
-  const [arrangement, setArrangement] = useState<MatchArrangement | null>(null);
-  const [dataLoading, setDataLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!authLoading && !isAuthenticated) {
-      router.push(signInUrlForCurrentPage());
-    }
-  }, [authLoading, isAuthenticated, router]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !holidayId) return;
-
-    async function loadData() {
-      try {
-        const [holidayData, giftsData, peopleData, statusesData, arrangementsData] = await Promise.all([
-          holidaysService.getById(holidayId),
-          giftsService.getAll({ holidayId }),
-          peopleService.getAll(),
-          giftStatusesService.getAll(),
-          matchArrangementsService.getByHoliday(holidayId),
-        ]);
-        setHoliday(holidayData);
-        setGifts(giftsData);
-        setPeople(peopleData);
-        setStatuses(statusesData);
-        setArrangement(arrangementsData[0] || null);
-      } catch {
-        setError("Failed to load data. Please try again.");
-      } finally {
-        setDataLoading(false);
-      }
-    }
-
-    loadData();
-  }, [isAuthenticated, holidayId]);
-
-
-  const handleArrangementChange = useCallback((updated: MatchArrangement) => {
-    setArrangement(updated);
-  }, []);
-
-  if (authLoading || dataLoading) {
+  if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="animate-spin h-8 w-8 border-4 border-violet-500 border-t-transparent rounded-full" />
@@ -128,17 +90,24 @@ export default function MatchPage() {
             Back to {holiday.name}
           </Link>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-3xl">
               {icon}
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <h1 className="text-3xl font-bold text-slate-900 dark:text-white">Gift Matching</h1>
               <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
                 <Calendar className="h-4 w-4" />
                 <span>{formattedDate}</span>
               </div>
             </div>
+            {/* The same arrangement on a full-screen board: more people, more rows, sections. */}
+            <Button asChild>
+              <Link href={`/match/${holidayId}/canvas`}>
+                <LayoutGrid className="h-4 w-4" />
+                Open canvas
+              </Link>
+            </Button>
           </div>
         </div>
 
@@ -148,7 +117,7 @@ export default function MatchPage() {
           people={people}
           statuses={statuses}
           arrangement={arrangement}
-          onArrangementChange={handleArrangementChange}
+          onArrangementChange={setArrangement}
           onGiftsChange={setGifts}
           onPeopleChange={setPeople}
         />

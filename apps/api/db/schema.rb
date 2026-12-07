@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -477,6 +477,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_130000) do
     t.jsonb "groupings", default: [], null: false
     t.bigint "holiday_id", null: false
     t.integer "person_ids", default: [], array: true
+    t.jsonb "sections", default: [], null: false
     t.string "title", default: "Gift Comparison"
     t.datetime "updated_at", null: false
     t.index ["holiday_id"], name: "index_match_arrangements_on_holiday_id"

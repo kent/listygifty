@@ -84,6 +84,76 @@ class MatchArrangementsApiTest < ActionDispatch::IntegrationTest
     assert_equal 2, @arrangement.match_slots.count
   end
 
+  test "update saves sections and returns them" do
+    sections = [
+      { id: "kids", title: "From each other", row_index: 3 },
+      { id: "nana", title: "From Nana", row_index: 7 }
+    ]
+
+    patch match_arrangement_path(@arrangement),
+      headers: @auth_headers,
+      params: { match_arrangement: { sections: sections } },
+      as: :json
+
+    assert_response :success
+    assert_equal sections.map(&:stringify_keys), json_response["sections"]
+    assert_equal sections.map(&:stringify_keys), @arrangement.reload.sections
+    assert_equal 2, @arrangement.match_slots.count
+  end
+
+  test "update with an empty section list removes every section" do
+    @arrangement.update!(sections: [ { "id" => "nana", "title" => "From Nana", "row_index" => 2 } ])
+
+    patch match_arrangement_path(@arrangement),
+      headers: @auth_headers,
+      params: { match_arrangement: { sections: [] } },
+      as: :json
+
+    assert_response :success
+    assert_equal [], @arrangement.reload.sections
+  end
+
+  test "update refuses sections that share a row" do
+    patch match_arrangement_path(@arrangement),
+      headers: @auth_headers,
+      params: {
+        match_arrangement: {
+          sections: [
+            { id: "a", title: "From Nana", row_index: 2 },
+            { id: "b", title: "From Grandma", row_index: 2 }
+          ]
+        }
+      },
+      as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal [], @arrangement.reload.sections
+  end
+
+  test "update takes more than four people and many rows" do
+    person_ids = [ people(:mom).id, people(:dad).id ] + (1..10).to_a
+    slots = (0...15).map { |row| { person_id: people(:mom).id, gift_id: gifts(:sweater).id, row_index: row } }
+
+    patch match_arrangement_path(@arrangement),
+      headers: @auth_headers,
+      params: { match_arrangement: { person_ids: person_ids, slots: slots } },
+      as: :json
+
+    assert_response :success
+    assert_equal person_ids, json_response["person_ids"]
+    assert_equal 15, json_response["slots"].length
+  end
+
+  test "create answers with an empty section list" do
+    post match_arrangements_path,
+      headers: @auth_headers,
+      params: { match_arrangement: { holiday_id: @holiday.id, person_ids: [ people(:mom).id ] } },
+      as: :json
+
+    assert_response :created
+    assert_equal [], json_response["sections"]
+  end
+
   test "destroy removes an arrangement" do
     assert_difference("MatchArrangement.count", -1) do
       delete match_arrangement_path(@arrangement), headers: @auth_headers, as: :json
