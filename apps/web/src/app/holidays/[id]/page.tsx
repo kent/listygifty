@@ -420,9 +420,7 @@ export default function HolidayDetailPage() {
                 <Download className="h-4 w-4" />
                 <span className="hidden sm:inline">Export</span>
               </Button>
-              {holiday.collaborator_count > 1 && (
-                <GiftNotificationsDialog holiday={holiday} onUpdated={setHoliday} />
-              )}
+              <GiftNotificationsDialog holiday={holiday} onUpdated={setHoliday} />
               <ShareHolidayDialog
                 holiday={holiday}
                 trigger={

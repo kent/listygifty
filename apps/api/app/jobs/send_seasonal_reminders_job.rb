@@ -111,8 +111,12 @@ class SendSeasonalRemindersJob < ApplicationJob
   def pending_gifts_by_holiday(user)
     done_status_ids = GiftStatus.completed_ids
 
+    # A list that already emails this person its status every morning says the same thing.
+    daily_status_lists = user.holiday_users.sending_daily_status(Date.current).select(:holiday_id)
+
     user.holidays
         .where(is_template: false, archived: false, completed: false)
+        .where.not(id: daily_status_lists)
         .includes(gifts: [ :gift_status, :recipients ])
         .each_with_object({}) do |holiday, result|
       pending = holiday.gifts.reject { |g| done_status_ids.include?(g.gift_status_id) }

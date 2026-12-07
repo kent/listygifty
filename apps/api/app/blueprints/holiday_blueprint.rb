@@ -23,6 +23,11 @@ class HolidayBlueprint < ApplicationBlueprint
     HolidayUser.normalize_gift_notifications(membership&.gift_notifications)
   end
 
+  # Whether the current user gets this list's status by email each morning.
+  field :daily_status_email do |holiday, options|
+    HolidayBlueprint.membership_for(holiday, options[:current_user])&.daily_status_email
+  end
+
   field :collaborator_count do |holiday|
     holiday.holiday_users.size
   end

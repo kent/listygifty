@@ -140,6 +140,8 @@ export interface Holiday extends BaseEntity {
   collaborator_count: number;
   /** Your own setting for this list; null for templates. */
   gift_notifications?: GiftNotificationSetting | null;
+  /** Whether you get this list's status by email each morning; null for templates. */
+  daily_status_email?: boolean | null;
 }
 
 export interface HolidayCollaborator {

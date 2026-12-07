@@ -46,6 +46,9 @@ class AllMailersRenderTest < ActionMailer::TestCase
     GuestClaimMailer => {
       claim_confirmation: -> { GuestClaimMailer.claim_confirmation(guest_claim) }
     },
+    ListStatusMailer => {
+      daily_status: -> { ListStatusMailer.daily_status(@user, holidays(:christmas), date: holidays(:christmas).date - 3) }
+    },
     RemindersMailer => {
       pending_gifts: -> { RemindersMailer.pending_gifts(@user, { holidays(:christmas) => [ gifts(:sweater) ] }) },
       no_gifts_before_christmas: -> { RemindersMailer.no_gifts_before_christmas(@user, holidays(:christmas)) },
