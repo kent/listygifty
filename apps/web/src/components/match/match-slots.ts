@@ -1,4 +1,4 @@
-import type { MatchGrouping, MatchSlot, UpdateMatchArrangementRequest } from "@niftygifty/types";
+import type { Gift, MatchGrouping, MatchSlot, UpdateMatchArrangementRequest } from "@niftygifty/types";
 
 export type MatchDisplayItem = {
   id: string; // dnd id (gift-<id> or group-<id>)
@@ -10,9 +10,30 @@ export type MatchDisplayItem = {
   groupId?: string;
 };
 
+export function giftCost(gift: Gift | undefined) {
+  return gift?.cost ? parseFloat(gift.cost) : 0;
+}
+
+export function giftItem(gift: Gift, personId: number): MatchDisplayItem {
+  return { id: `gift-${gift.id}`, kind: "gift", personId, name: gift.name, cost: giftCost(gift), giftIds: [gift.id] };
+}
+
+export function groupItem(group: MatchGrouping, personId: number, giftsById: Map<number, Gift>): MatchDisplayItem {
+  const members = group.gift_ids.map((id) => giftsById.get(id)).filter((g): g is Gift => !!g);
+  return {
+    id: `group-${group.id}`,
+    groupId: group.id,
+    kind: "group",
+    personId,
+    name: group.label || members.map((g) => g.name).join(" + "),
+    cost: members.reduce((sum, g) => sum + giftCost(g), 0),
+    giftIds: group.gift_ids,
+  };
+}
+
 type SlotContent = Pick<MatchSlot, "gift_id" | "group_key">;
 
-function contentOf(item: MatchDisplayItem): SlotContent {
+export function contentOf(item: MatchDisplayItem): SlotContent {
   return item.kind === "gift"
     ? { gift_id: item.giftIds[0], group_key: null }
     : { gift_id: null, group_key: item.groupId ?? null };
@@ -23,7 +44,7 @@ export function slotHolds(slot: MatchSlot, item: MatchDisplayItem): boolean {
   return item.kind === "gift" ? slot.gift_id === item.giftIds[0] : slot.group_key === item.groupId;
 }
 
-function slotAt(personId: number, rowIndex: number, content: SlotContent, existing?: MatchSlot): MatchSlot {
+export function slotAt(personId: number, rowIndex: number, content: SlotContent, existing?: MatchSlot): MatchSlot {
   if (existing) return { ...existing, ...content };
   const now = new Date().toISOString();
   return {

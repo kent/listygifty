@@ -1013,12 +1013,27 @@ export interface MatchGrouping {
   gift_ids: number[];
 }
 
+/** A titled divider on the matching canvas, e.g. "From Nana". It sits above the row at row_index. */
+export interface MatchSection {
+  id: string;
+  title: string;
+  row_index: number;
+}
+
+/** The most people (columns) one arrangement can hold. The API enforces the same number. */
+export const MATCH_MAX_PEOPLE = 24;
+export const MATCH_MAX_SECTIONS = 20;
+export const MATCH_SECTION_TITLE_MAX_LENGTH = 60;
+
 export interface MatchArrangement extends BaseEntity {
   holiday_id: number;
   title: string;
-  person_ids: number[]; // Up to 4 people
+  /** One column per person, in column order. Up to MATCH_MAX_PEOPLE. */
+  person_ids: number[];
   slots: MatchSlot[];
   groupings: MatchGrouping[];
+  /** Older APIs leave it out. */
+  sections?: MatchSection[];
 }
 
 export interface CreateMatchArrangementRequest {
@@ -1027,6 +1042,7 @@ export interface CreateMatchArrangementRequest {
     title?: string;
     person_ids: number[];
     groupings?: MatchGrouping[];
+    sections?: MatchSection[];
   };
 }
 
@@ -1042,6 +1058,7 @@ export interface UpdateMatchArrangementRequest {
       row_index: number;
     }>;
     groupings?: MatchGrouping[];
+    sections?: MatchSection[];
   };
 }
 

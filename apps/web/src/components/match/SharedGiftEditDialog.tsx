@@ -10,9 +10,10 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { PeopleCell } from "@/components/gifts/PeopleCell";
+import { StatusCell } from "@/components/gifts/StatusCell";
 import { giftsService } from "@/services";
 import { toast } from "sonner";
-import type { Gift, Person } from "@niftygifty/types";
+import type { Gift, GiftStatus, Person } from "@niftygifty/types";
 
 interface SharedGiftEditDialogProps {
   gift: Gift | null;
@@ -21,6 +22,8 @@ interface SharedGiftEditDialogProps {
   onOpenChange: (open: boolean) => void;
   onGiftUpdated: (gift: Gift) => void;
   onPersonCreated: (person: Person) => void;
+  /** Pass the list's statuses to let the status be changed here. Without them it is read-only. */
+  statuses?: GiftStatus[];
 }
 
 // Each save sends the whole list and the API replaces what's there, so the pickers
@@ -37,10 +40,28 @@ function OpenSharedGiftEditDialog({
   onOpenChange,
   onGiftUpdated,
   onPersonCreated,
+  statuses,
 }: Omit<SharedGiftEditDialogProps, "open"> & { gift: Gift }) {
   const [isPending, startTransition] = useTransition();
   const [localRecipients, setLocalRecipients] = useState(() => gift.recipients.map(r => r.id));
   const [localGivers, setLocalGivers] = useState(() => gift.givers.map(g => g.id));
+  const [localStatusId, setLocalStatusId] = useState(gift.gift_status_id);
+  const savedStatusId = useRef(localStatusId);
+
+  const updateStatus = useCallback((statusId: number) => {
+    setLocalStatusId(statusId);
+
+    startTransition(async () => {
+      try {
+        const updated = await giftsService.update(gift.id, { gift_status_id: statusId });
+        savedStatusId.current = statusId;
+        onGiftUpdated(updated);
+      } catch {
+        toast.error("Failed to update status");
+        setLocalStatusId(savedStatusId.current);
+      }
+    });
+  }, [gift.id, onGiftUpdated]);
 
   // The gift prop stays as it was when the dialog opened, so a failed save falls
   // back to the last list the server accepted. The opening list would forget
@@ -108,7 +129,8 @@ function OpenSharedGiftEditDialog({
             )}
           </div>
 
-          {/* Cost & Status are read-only here, so they're captions rather than labels */}
+          {/* Cost is read-only here, and so is Status without a list of statuses,
+              so they're captions rather than labels */}
           <dl className="flex gap-4">
             <div className="flex-1">
               <dt className="text-sm text-muted-foreground">Cost</dt>
@@ -117,8 +139,22 @@ function OpenSharedGiftEditDialog({
               </dd>
             </div>
             <div className="flex-1">
-              <dt className="text-sm text-muted-foreground">Status</dt>
-              <dd className="font-medium text-foreground">{gift.gift_status.name}</dd>
+              <dt className="text-sm text-muted-foreground">
+                {statuses?.length ? <label htmlFor="shared-gift-status">Status</label> : "Status"}
+              </dt>
+              <dd className="font-medium text-foreground">
+                {statuses?.length ? (
+                  <StatusCell
+                    id="shared-gift-status"
+                    value={localStatusId}
+                    statuses={statuses}
+                    onChange={updateStatus}
+                    className="-ml-2 w-auto"
+                  />
+                ) : (
+                  gift.gift_status.name
+                )}
+              </dd>
             </div>
           </dl>
 

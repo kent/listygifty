@@ -79,6 +79,7 @@ class MatchArrangementsController < ApplicationController
       :title,
       person_ids: [],
       groupings: [ :id, :label, :person_id, { gift_ids: [] } ],
+      sections: [ :id, :title, :row_index ],
       slots: [ :id, :person_id, :gift_id, :group_key, :row_index ]
     )
   end
