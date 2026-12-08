@@ -127,6 +127,28 @@ out-of-band even during recovery.
 npm run deploy
 ```
 
+## One-off test email sends
+
+`listygifty-migrate-prod` mounts `POSTMARK_API_TOKEN` and `FRONTEND_URL` so you can trigger one-off digest email tests from GitHub Actions (`Actions → Send test emails → Run workflow` on `main`) or directly with `gcloud`:
+
+```bash
+gcloud run jobs execute listygifty-migrate-prod \
+  --project=listygifty --region=us-central1 --wait \
+  --update-env-vars=FORCE=0,DRY_RUN=0 \
+  --args='exec,rails,emails:send_morning_ideas_digest[kent.fenwick@gmail.com]'
+
+gcloud run jobs execute listygifty-migrate-prod \
+  --project=listygifty --region=us-central1 --wait \
+  --update-env-vars=FORCE=0,DRY_RUN=0 \
+  --args='exec,rails,emails:send_last_year_recipients[kent.fenwick@gmail.com]'
+
+gcloud run jobs execute listygifty-migrate-prod \
+  --project=listygifty --region=us-central1 --wait \
+  --args='exec,rails,emails:send_samples[kent.fenwick@gmail.com]'
+```
+
+The `Send test emails` workflow accepts `email` (single recipient), `which` (`all`, `morning`, `last_year`, or `samples`), and optional `force` and `dry_run` booleans.
+
 ## Android App Links
 
 The web service exposes `/.well-known/assetlinks.json` for exchange invite
