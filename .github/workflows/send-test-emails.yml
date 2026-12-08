@@ -1,0 +1,126 @@
+name: Send test emails
+
+on:
+  workflow_dispatch:
+    inputs:
+      email:
+        description: 'Single recipient email address'
+        required: true
+        type: string
+      which:
+        description: 'Which email task(s) to run'
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - morning
+          - last_year
+          - samples
+      force:
+        description: 'Bypass same-day / per-season dedupe and opt-out checks (morning & last_year)'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Preview what would be sent without delivering emails'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  send-test-emails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Require main branch
+        if: ${{ github.ref_name != 'main' }}
+        run: |
+          echo "Production test email sends must run from main." >&2
+          exit 1
+
+      - name: Validate recipient email
+        env:
+          RECIPIENT_EMAIL: ${{ inputs.email }}
+        run: |
+          trimmed="$(printf '%s' "${RECIPIENT_EMAIL}" | tr -d '\r\n' | xargs)"
+          if [[ -z "${trimmed}" || "${trimmed}" == *,* || "${trimmed}" == *";"* || "${trimmed}" == *"["* || "${trimmed}" == *"]"* || ! "${trimmed}" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+            echo "Invalid single recipient email address." >&2
+            exit 1
+          fi
+          echo "VALIDATED_EMAIL=${trimmed}" >> "${GITHUB_ENV}"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Execute Cloud Run email task(s)
+        env:
+          WHICH: ${{ inputs.which }}
+          FORCE_FLAG: ${{ inputs.force && '1' || '0' }}
+          DRY_RUN_FLAG: ${{ inputs.dry_run && '1' || '0' }}
+          PROJECT_ID: listygifty
+          REGION: us-central1
+          JOB_NAME: listygifty-migrate-prod
+        run: |
+          set -euo pipefail
+
+          run_task() {
+            local label="$1"
+            local task="$2"
+            echo "=== Running ${label} (${task}) ==="
+            gcloud run jobs execute "${JOB_NAME}" \
+              --project="${PROJECT_ID}" \
+              --region="${REGION}" \
+              --wait \
+              --update-env-vars="FORCE=${FORCE_FLAG},DRY_RUN=${DRY_RUN_FLAG}" \
+              --args="exec,rails,${task}"
+
+            # Print recent container logs from the latest execution when readable.
+            exec_name="$(gcloud run jobs executions list \
+              --job="${JOB_NAME}" \
+              --project="${PROJECT_ID}" \
+              --region="${REGION}" \
+              --sort-by="~metadata.creationTimestamp" \
+              --limit=1 \
+              --format="value(metadata.name)")"
+            if [[ -n "${exec_name}" ]]; then
+              echo "--- Logs for ${exec_name} ---"
+              gcloud logging read \
+                "resource.type=\"cloud_run_job\" AND labels.\"run.googleapis.com/execution_name\"=\"${exec_name}\"" \
+                --project="${PROJECT_ID}" \
+                --limit=50 \
+                --order=asc \
+                --format="value(textPayload)" || true
+            fi
+          }
+
+          case "${WHICH}" in
+            morning)
+              run_task "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
+              ;;
+            last_year)
+              run_task "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
+              ;;
+            samples)
+              run_task "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
+              ;;
+            all)
+              run_task "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
+              run_task "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
+              run_task "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
+              ;;
+            *)
+              echo "Unknown selection: ${WHICH}" >&2
+              exit 1
+              ;;
+          esac

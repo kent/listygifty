@@ -359,6 +359,8 @@ const migrationJobResource = new gcp.cloudrunv2.Job(
               secretEnv("DATABASE_URL", `${secretPrefix}database-url`),
               secretEnv("SECRET_KEY_BASE", railsKeySecretName),
               secretEnv("CLERK_SECRET_KEY", `${secretPrefix}clerk-secret-key`),
+              secretEnv("POSTMARK_API_TOKEN", `${secretPrefix}postmark-api-token`),
+              secretEnv("FRONTEND_URL", `${secretPrefix}frontend-url`),
             ],
           },
         ],
