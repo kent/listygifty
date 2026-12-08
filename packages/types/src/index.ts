@@ -1072,6 +1072,8 @@ export interface NotificationPreferences {
   pending_gifts_reminder_enabled: boolean;
   no_gifts_before_christmas_enabled: boolean;
   no_gift_lists_december_enabled: boolean;
+  morning_ideas_digest_enabled: boolean;
+  last_year_recipients_enabled: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -1080,6 +1082,8 @@ export interface UpdateNotificationPreferencesRequest {
   pending_gifts_reminder_enabled?: boolean;
   no_gifts_before_christmas_enabled?: boolean;
   no_gift_lists_december_enabled?: boolean;
+  morning_ideas_digest_enabled?: boolean;
+  last_year_recipients_enabled?: boolean;
 }
 
 export interface EmailDeliverySummary {

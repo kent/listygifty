@@ -9,6 +9,8 @@ import {
   Gift,
   TreePine,
   Calendar,
+  Sunrise,
+  History,
   Loader2,
   CheckCircle2,
   XCircle,
@@ -26,6 +28,18 @@ interface NotificationToggle {
 }
 
 const NOTIFICATION_TOGGLES: NotificationToggle[] = [
+  {
+    id: "morning_ideas_digest_enabled",
+    title: "Morning Gift Ideas Digest",
+    description: "Daily 7 AM email listing people with gift ideas but nothing bought yet (within 45 days of a list's date)",
+    icon: Sunrise,
+  },
+  {
+    id: "last_year_recipients_enabled",
+    title: "Last Year's Recipients Check-In",
+    description: "Once-per-season reminder of people you bought for last year who aren't on this year's list yet",
+    icon: History,
+  },
   {
     id: "pending_gifts_reminder_enabled",
     title: "Pending Gifts Reminder",
