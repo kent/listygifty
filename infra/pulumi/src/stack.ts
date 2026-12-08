@@ -196,6 +196,19 @@ new gcp.storage.BucketIAMMember(
   providerOpts
 );
 
+// Allows the Send test emails GitHub Actions workflow to read and clean up
+// short plain-text task summaries written by listygifty-migrate-prod without
+// requiring project-level Cloud Logging viewer permissions.
+new gcp.storage.BucketIAMMember(
+  "active-storage-gha-task-output-admin",
+  {
+    bucket: activeStorageBucket.name,
+    role: "roles/storage.objectAdmin",
+    member: `serviceAccount:github-actions@${project}.iam.gserviceaccount.com`,
+  },
+  providerOpts
+);
+
 // =============================================================================
 // Image URIs (built by Cloud Build / GHA — Pulumi consumes them)
 // =============================================================================

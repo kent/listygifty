@@ -25,7 +25,7 @@ class SendMorningIdeasDigestJob < ApplicationJob
       already_sent = EmailDelivery.by_user(user).by_kind(KIND).sent.exists?(dedupe_key: dedupe_key)
       return false if already_sent && !force
 
-      entries = MorningIdeasDigest.for_user(user, on: today)
+      entries = MorningIdeasDigest.for_user(user, on: today, include_daily_status_lists: force)
       return false if entries.empty?
 
       message = MorningDigestMailer.unbought_ideas(user, entries, date: today)

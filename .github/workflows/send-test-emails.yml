@@ -21,7 +21,7 @@ on:
           - last_year
           - samples
       force:
-        description: 'Bypass same-day / per-season dedupe and opt-out checks (morning & last_year)'
+        description: 'Bypass same-day / per-season dedupe, opt-out, and daily-status-skip checks (morning & last_year)'
         required: false
         default: false
         type: boolean
@@ -68,14 +68,31 @@ jobs:
 
           if [[ "${EVENT_NAME}" == "issue_comment" ]]; then
             first_line="$(printf '%s\n' "${COMMENT_BODY}" | head -n 1 | tr -d '\r')"
-            read -r cmd raw_email raw_which extra <<< "${first_line}" || true
+            read -r cmd raw_email tok2 tok3 extra <<< "${first_line}" || true
             if [[ "${cmd:-}" != "/send-test-emails" || -n "${extra:-}" ]]; then
-              echo "Expected: /send-test-emails <email> [all|morning|last_year|samples]" >&2
+              echo "Expected: /send-test-emails <email> [all|morning|last_year|samples] [force|dry_run]" >&2
               exit 1
             fi
-            which_val="${raw_which:-all}"
+            which_val="all"
             force_val="0"
             dry_run_val="0"
+            if [[ -n "${tok2:-}" ]]; then
+              case "${tok2}" in
+                force) force_val="1" ;;
+                dry_run) dry_run_val="1" ;;
+                *) which_val="${tok2}" ;;
+              esac
+            fi
+            if [[ -n "${tok3:-}" ]]; then
+              case "${tok3}" in
+                force) force_val="1" ;;
+                dry_run) dry_run_val="1" ;;
+                *)
+                  echo "Unknown flag '${tok3}'. Expected: force or dry_run." >&2
+                  exit 1
+                  ;;
+              esac
+            fi
           else
             raw_email="${INPUT_EMAIL}"
             which_val="${INPUT_WHICH:-all}"
@@ -130,14 +147,24 @@ jobs:
           PROJECT_ID: listygifty
           REGION: us-central1
           JOB_NAME: listygifty-migrate-prod
+          OUTPUT_BUCKET: listygifty-active-storage-production
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
 
+          SUMMARY_FILE="${RUNNER_TEMP}/task-summary.md"
+          : > "${SUMMARY_FILE}"
+          failures=0
+
           run_task() {
-            local label="$1"
-            local task="$2"
+            local slug="$1"
+            local label="$2"
+            local task="$3"
             local out_file
+            local output_obj="task-outputs/send-test-emails-${RUN_ID}-${slug}.txt"
+            local task_output=""
             out_file="$(mktemp)"
+
             echo "=== Running ${label} (${task}) [FORCE=${FORCE_FLAG}, DRY_RUN=${DRY_RUN_FLAG}] ==="
 
             set +e
@@ -145,7 +172,7 @@ jobs:
               --project="${PROJECT_ID}" \
               --region="${REGION}" \
               --wait \
-              --update-env-vars="FORCE=${FORCE_FLAG},DRY_RUN=${DRY_RUN_FLAG}" \
+              --update-env-vars="FORCE=${FORCE_FLAG},DRY_RUN=${DRY_RUN_FLAG},TASK_OUTPUT_GCS_OBJECT=${output_obj}" \
               --args="exec,rails,${task}" 2>&1 | tee "${out_file}"
             local status="${PIPESTATUS[0]}"
             set -e
@@ -153,39 +180,55 @@ jobs:
             exec_name="$(grep -oE 'listygifty-migrate-prod-[a-z0-9]+' "${out_file}" | head -n 1 || true)"
             rm -f "${out_file}"
 
-            if [[ -n "${exec_name}" ]]; then
-              echo "--- Logs for ${exec_name} ---"
-              gcloud logging read \
-                "resource.type=\"cloud_run_job\" AND labels.\"run.googleapis.com/execution_name\"=\"${exec_name}\"" \
-                --project="${PROJECT_ID}" \
-                --limit=50 \
-                --order=asc \
-                --format="value(textPayload)" || echo "(Could not read Cloud Logging — grant roles/logging.viewer to github-actions@listygifty.iam.gserviceaccount.com to stream logs here.)"
+            echo "--- Task output (${slug}) ---"
+            if task_output="$(gcloud storage cat "gs://${OUTPUT_BUCKET}/${output_obj}" 2>/dev/null)"; then
+              printf '%s\n' "${task_output}"
+              gcloud storage rm --quiet "gs://${OUTPUT_BUCKET}/${output_obj}" >/dev/null 2>&1 || true
+            else
+              echo "(No GCS task output found at gs://${OUTPUT_BUCKET}/${output_obj})"
             fi
 
-            return "${status}"
+            local single_line
+            single_line="$(printf '%s' "${task_output}" | tr '\n' ' ' | xargs || true)"
+            [[ -z "${single_line}" ]] && single_line="execution ${exec_name:-unknown} exited with status ${status}"
+
+            if [[ "${status}" -eq 0 ]]; then
+              echo "- **${label}**: OK — ${single_line}" >> "${SUMMARY_FILE}"
+            else
+              echo "- **${label}**: FAILED — ${single_line}" >> "${SUMMARY_FILE}"
+              failures=$((failures + 1))
+            fi
           }
 
           case "${VALIDATED_WHICH}" in
             morning)
-              run_task "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
+              run_task "morning" "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
               ;;
             last_year)
-              run_task "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
+              run_task "last-year" "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
               ;;
             samples)
-              run_task "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
+              run_task "samples" "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
               ;;
             all)
-              run_task "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
-              run_task "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
-              run_task "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
+              run_task "morning" "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
+              run_task "last-year" "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
+              run_task "samples" "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
               ;;
             *)
               echo "Unknown selection: ${VALIDATED_WHICH}" >&2
               exit 1
               ;;
           esac
+
+          echo ""
+          echo "=== Summary ==="
+          cat "${SUMMARY_FILE}"
+
+          if [[ "${failures}" -gt 0 ]]; then
+            echo "${failures} task(s) failed." >&2
+            exit 1
+          fi
 
       - name: Comment result on issue or PR
         if: ${{ always() && github.event_name == 'issue_comment' }}
@@ -197,11 +240,16 @@ jobs:
           EXEC_OUTCOME: ${{ steps.execute.outcome }}
           PARSE_OUTCOME: ${{ steps.parse.outcome }}
         run: |
-          if [[ "${EXEC_OUTCOME}" == "success" ]]; then
-            body="Sent test emails (\`${VALIDATED_WHICH}\`) to \`${VALIDATED_EMAIL}\`. [View workflow run](${RUN_URL})"
-          elif [[ "${PARSE_OUTCOME}" != "success" ]]; then
-            body="Could not parse \`/send-test-emails\` command. Usage: \`/send-test-emails <email> [all|morning|last_year|samples]\`. [View workflow run](${RUN_URL})"
+          summary=""
+          if [[ -s "${RUNNER_TEMP}/task-summary.md" ]]; then
+            summary="$(cat "${RUNNER_TEMP}/task-summary.md")"
+          fi
+
+          if [[ "${PARSE_OUTCOME}" != "success" ]]; then
+            body="Could not parse \`/send-test-emails\` command. Usage: \`/send-test-emails <email> [all|morning|last_year|samples] [force|dry_run]\`. [View workflow run](${RUN_URL})"
+          elif [[ "${EXEC_OUTCOME}" == "success" ]]; then
+            body="$(printf 'Sent test emails (`%s`, force=%s) to `%s`:\n\n%s\n\n[View workflow run](%s)' "${VALIDATED_WHICH}" "${FORCE_FLAG}" "${VALIDATED_EMAIL}" "${summary}" "${RUN_URL}")"
           else
-            body="Failed to send test emails (\`${VALIDATED_WHICH}\`) to \`${VALIDATED_EMAIL}\`. [View workflow run](${RUN_URL})"
+            body="$(printf 'Test email run finished with failures (`%s`, force=%s) for `%s`:\n\n%s\n\n[View workflow run](%s)' "${VALIDATED_WHICH}" "${FORCE_FLAG}" "${VALIDATED_EMAIL}" "${summary}" "${RUN_URL}")"
           fi
           gh api -X POST "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" -f body="${body}" || true

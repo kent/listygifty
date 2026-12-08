@@ -6,13 +6,14 @@ class MorningIdeasDigest
   PersonEntry = Data.define(:person, :ideas)
   HolidayEntry = Data.define(:holiday, :days_until, :people)
 
-  def self.for_user(user, on: Date.current)
-    new(user, on: on).entries
+  def self.for_user(user, on: Date.current, include_daily_status_lists: false)
+    new(user, on: on, include_daily_status_lists: include_daily_status_lists).entries
   end
 
-  def initialize(user, on: Date.current)
+  def initialize(user, on: Date.current, include_daily_status_lists: false)
     @user = user
     @on = on
+    @include_daily_status_lists = include_daily_status_lists
   end
 
   def entries
@@ -33,15 +34,17 @@ class MorningIdeasDigest
   private
 
   def upcoming_holidays
-    # Avoid duplicating the per-list daily status email when it is already active for this list.
-    daily_status_lists = @user.holiday_users.sending_daily_status(@on).select(:holiday_id)
+    scope = @user.holidays
+                 .where(is_template: false, archived: false, completed: false)
+                 .where(date: @on..(@on + WINDOW_DAYS))
 
-    @user.holidays
-         .where(is_template: false, archived: false, completed: false)
-         .where(date: @on..(@on + WINDOW_DAYS))
-         .where.not(id: daily_status_lists)
-         .includes(gifts: [ :recipients ])
-         .order(:date, :id)
+    unless @include_daily_status_lists
+      # Avoid duplicating the per-list daily status email when it is already active for this list.
+      daily_status_lists = @user.holiday_users.sending_daily_status(@on).select(:holiday_id)
+      scope = scope.where.not(id: daily_status_lists)
+    end
+
+    scope.includes(gifts: [ :recipients ]).order(:date, :id)
   end
 
   def unbought_people_for(holiday, bought_status_ids)
