@@ -49,6 +49,10 @@ class AllMailersRenderTest < ActionMailer::TestCase
     ListStatusMailer => {
       daily_status: -> { ListStatusMailer.daily_status(@user, holidays(:christmas), date: holidays(:christmas).date - 3) }
     },
+    MorningDigestMailer => {
+      unbought_ideas: -> { MorningDigestMailer.unbought_ideas(@user, [ morning_ideas_entry ], date: holidays(:christmas).date - 10) },
+      last_year_recipients: -> { MorningDigestMailer.last_year_recipients(@user, last_year_comparison, date: holidays(:christmas).date - 10) }
+    },
     RemindersMailer => {
       pending_gifts: -> { RemindersMailer.pending_gifts(@user, { holidays(:christmas) => [ gifts(:sweater) ] }) },
       no_gifts_before_christmas: -> { RemindersMailer.no_gifts_before_christmas(@user, holidays(:christmas)) },
@@ -231,5 +235,22 @@ class AllMailersRenderTest < ActionMailer::TestCase
     wishlist = Wishlist.create!(name: "Birthday ideas", user: @user, workspace: workspaces(:one))
     item = wishlist.wishlist_items.create!(name: "Wool socks", url: ITEM_URL, price_min: 12)
     item.claims.create!(claimer_name: "Guest", claimer_email: "guest@example.com")
+  end
+
+  def morning_ideas_entry
+    MorningIdeasDigest::HolidayEntry.new(
+      holiday: holidays(:christmas),
+      days_until: 10,
+      people: [ MorningIdeasDigest::PersonEntry.new(person: people(:mom), ideas: [ gifts(:sweater) ]) ]
+    )
+  end
+
+  def last_year_comparison
+    LastYearRecipientsDigest::HolidayComparison.new(
+      holiday: holidays(:christmas),
+      last_year_holidays: [ holidays(:christmas) ],
+      days_until: 10,
+      missing_people: [ LastYearRecipientsDigest::MissingPerson.new(person: people(:dad), last_year_gifts: [ gifts(:book) ]) ]
+    )
   end
 end

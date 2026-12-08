@@ -42,6 +42,14 @@ production:
     class: SendListStatusEmailsJob
     schedule: every day at 7am America/Toronto
 
+  send_morning_ideas_digest:
+    class: SendMorningIdeasDigestJob
+    schedule: every day at 7am America/Toronto
+
+  send_last_year_recipients:
+    class: SendLastYearRecipientsJob
+    schedule: every day at 7:15am America/Toronto
+
 development:
   send_seasonal_reminders:
     class: SendSeasonalRemindersJob
@@ -62,3 +70,11 @@ development:
   send_list_status_emails:
     class: SendListStatusEmailsJob
     schedule: every day at 7am America/Toronto
+
+  send_morning_ideas_digest:
+    class: SendMorningIdeasDigestJob
+    schedule: every day at 7am America/Toronto
+
+  send_last_year_recipients:
+    class: SendLastYearRecipientsJob
+    schedule: every day at 7:15am America/Toronto

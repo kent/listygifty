@@ -1,0 +1,78 @@
+<% heading_font = @festive ? "'Courier New',monospace" : "Arial,sans-serif" %>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="x-apple-disable-message-reformatting">
+  <title>People you bought for last year</title>
+  <style>
+    table, td { mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+    @media only screen and (max-width: 480px) {
+      .digest-page { padding: 12px !important; }
+      .digest-content { padding: 22px 16px !important; }
+      .digest-header { padding: 12px 16px !important; }
+      .digest-date { font-size: 11px !important; }
+      .person-name { font-size: 15px !important; }
+    }
+  </style>
+</head>
+<body style="margin:0;padding:0;background:<%= @colors[:canvas] %>;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:<%= @colors[:text] %>;-webkit-text-size-adjust:100%;">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;"><%= pluralize(@missing_people.size, "person") %> you bought for last year <%= @missing_people.size == 1 ? "isn't" : "aren't" %> on <%= @holiday.name %> yet.</div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="<%= @colors[:canvas] %>">
+    <tr>
+      <td align="center" class="digest-page" style="padding:32px 20px;">
+        <!--[if mso]><table role="presentation" width="580" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;max-width:580px;border:2px solid <%= @colors[:edge] %>;background:<%= @colors[:surface] %>;">
+          <tr>
+            <td class="digest-header" bgcolor="<%= @colors[:header] %>" style="padding:14px 24px;border-bottom:2px solid <%= @colors[:edge] %>;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td width="24" valign="middle"><%= render "digest_mailer/gift_sprite" %></td>
+                  <td valign="middle" style="padding-left:9px;color:<%= @colors[:title] %>;font-family:<%= heading_font %>;font-size:17px;line-height:1.2;font-weight:700;">Listy Gifty</td>
+                  <td align="right" valign="middle" class="digest-date" style="padding-left:8px;color:<%= @colors[:text] %>;font-size:13px;line-height:1.3;"><%= @digest_date %></td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td class="digest-content" bgcolor="<%= @colors[:surface] %>" style="padding:30px 26px 26px;">
+              <h1 style="margin:0 0 8px;color:<%= @colors[:title] %>;font-family:<%= heading_font %>;font-size:28px;line-height:1.15;letter-spacing:-0.5px;">Bought for last year</h1>
+              <p style="margin:0 0 24px;color:<%= @colors[:muted] %>;font-size:15px;line-height:1.5;">You bought gifts for <%= pluralize(@missing_people.size, "person") %> last year who <%= @missing_people.size == 1 ? "doesn't" : "don't" %> have any gifts or ideas on <%= @holiday.name %> yet. Worth checking if anyone should be added this year.</p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:22px;border:1px solid <%= @colors[:edge] %>;">
+                <tr>
+                  <td bgcolor="<%= @colors[:list] %>" style="padding:15px 14px;border-bottom:1px solid <%= @colors[:edge] %>;">
+                    <h2 style="margin:0;color:<%= @colors[:text] %>;font-size:18px;line-height:1.25;"><%= @holiday.name %></h2>
+                    <p style="margin:4px 0 0;color:<%= @colors[:muted] %>;font-size:13px;line-height:1.4;"><%= countdown_line(@holiday, @comparison.days_until) %> · Compared with <%= @comparison.last_year_holidays.map(&:name).join(", ") %></p>
+                  </td>
+                </tr>
+                <% @missing_people.each do |entry| %>
+                  <tr>
+                    <td style="padding:12px 14px;border-bottom:1px solid <%= @colors[:edge] %>;">
+                      <div class="person-name" style="color:<%= @colors[:text] %>;font-size:15px;line-height:1.35;font-weight:700;"><%= entry.person.name %></div>
+                      <p style="margin:4px 0 0;color:<%= @colors[:muted] %>;font-size:13px;line-height:1.4;overflow-wrap:anywhere;">Last year: <%= gift_names_preview(entry.last_year_gifts) %></p>
+                    </td>
+                  </tr>
+                <% end %>
+                <tr>
+                  <td bgcolor="<%= @colors[:list] %>" style="padding:13px 14px;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td bgcolor="<%= @colors[:button] %>" style="border:1px solid <%= @colors[:button_edge] %>;border-radius:<%= @festive ? "3px" : "16px" %>;">
+                          <a href="<%= list_url(@holiday) %>" style="display:inline-block;padding:9px 14px;color:#ffffff;font-size:14px;line-height:1.25;font-weight:700;text-decoration:none;" aria-label="Open <%= @holiday.name %>">Open <%= @holiday.name %> to add people &rarr;</a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0;color:<%= @colors[:muted] %>;font-size:13px;line-height:1.5;">Sent once per holiday season so you can double-check last year's list. <a href="<%= @unsubscribe_url %>" style="color:<%= @colors[:link] %>;text-decoration:underline;">Unsubscribe or manage email preferences</a>.</p>
+            </td>
+          </tr>
+        </table>
+        <!--[if mso]></td></tr></table><![endif]-->
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
