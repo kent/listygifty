@@ -1,6 +1,9 @@
 name: Send test emails
 
 on:
+  issue_comment:
+    types:
+      - created
   workflow_dispatch:
     inputs:
       email:
@@ -30,29 +33,85 @@ on:
 
 jobs:
   send-test-emails:
+    # Copy the same commenter allowlist as Mobile Release's /testflight trigger:
+    # repo owners/members/collaborators plus cursor[bot].
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (startsWith(github.event.comment.body, '/send-test-emails ') &&
+       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+        github.event.comment.user.login == 'cursor[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
+      issues: write
 
     steps:
-      - name: Require main branch
-        if: ${{ github.ref_name != 'main' }}
+      - name: Require main branch for manual dispatch
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
         run: |
           echo "Production test email sends must run from main." >&2
           exit 1
 
-      - name: Validate recipient email
+      - name: Parse and validate inputs
+        id: parse
         env:
-          RECIPIENT_EMAIL: ${{ inputs.email }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_EMAIL: ${{ inputs.email }}
+          INPUT_WHICH: ${{ inputs.which }}
+          INPUT_FORCE: ${{ inputs.force && '1' || '0' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
-          trimmed="$(printf '%s' "${RECIPIENT_EMAIL}" | tr -d '\r\n' | xargs)"
+          set -euo pipefail
+
+          if [[ "${EVENT_NAME}" == "issue_comment" ]]; then
+            first_line="$(printf '%s\n' "${COMMENT_BODY}" | head -n 1 | tr -d '\r')"
+            read -r cmd raw_email raw_which extra <<< "${first_line}" || true
+            if [[ "${cmd:-}" != "/send-test-emails" || -n "${extra:-}" ]]; then
+              echo "Expected: /send-test-emails <email> [all|morning|last_year|samples]" >&2
+              exit 1
+            fi
+            which_val="${raw_which:-all}"
+            force_val="0"
+            dry_run_val="0"
+          else
+            raw_email="${INPUT_EMAIL}"
+            which_val="${INPUT_WHICH:-all}"
+            force_val="${INPUT_FORCE}"
+            dry_run_val="${INPUT_DRY_RUN}"
+          fi
+
+          trimmed="$(printf '%s' "${raw_email:-}" | tr -d '\r\n' | xargs)"
           if [[ -z "${trimmed}" || "${trimmed}" == *,* || "${trimmed}" == *";"* || "${trimmed}" == *"["* || "${trimmed}" == *"]"* || ! "${trimmed}" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
             echo "Invalid single recipient email address." >&2
             exit 1
           fi
-          echo "VALIDATED_EMAIL=${trimmed}" >> "${GITHUB_ENV}"
+
+          case "${which_val}" in
+            all|morning|last_year|samples) ;;
+            *)
+              echo "Invalid selection '${which_val}'. Must be one of: all, morning, last_year, samples." >&2
+              exit 1
+              ;;
+          esac
+
+          {
+            echo "VALIDATED_EMAIL=${trimmed}"
+            echo "VALIDATED_WHICH=${which_val}"
+            echo "FORCE_FLAG=${force_val}"
+            echo "DRY_RUN_FLAG=${dry_run_val}"
+          } >> "${GITHUB_ENV}"
+
+      - name: React to trigger comment
+        if: ${{ github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/${GH_REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket || true
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
@@ -64,10 +123,8 @@ jobs:
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Execute Cloud Run email task(s)
+        id: execute
         env:
-          WHICH: ${{ inputs.which }}
-          FORCE_FLAG: ${{ inputs.force && '1' || '0' }}
-          DRY_RUN_FLAG: ${{ inputs.dry_run && '1' || '0' }}
           PROJECT_ID: listygifty
           REGION: us-central1
           JOB_NAME: listygifty-migrate-prod
@@ -104,7 +161,7 @@ jobs:
             fi
           }
 
-          case "${WHICH}" in
+          case "${VALIDATED_WHICH}" in
             morning)
               run_task "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
               ;;
@@ -120,7 +177,26 @@ jobs:
               run_task "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
               ;;
             *)
-              echo "Unknown selection: ${WHICH}" >&2
+              echo "Unknown selection: ${VALIDATED_WHICH}" >&2
               exit 1
               ;;
           esac
+
+      - name: Comment result on issue or PR
+        if: ${{ always() && github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EXEC_OUTCOME: ${{ steps.execute.outcome }}
+          PARSE_OUTCOME: ${{ steps.parse.outcome }}
+        run: |
+          if [[ "${EXEC_OUTCOME}" == "success" ]]; then
+            body="Sent test emails (\`${VALIDATED_WHICH}\`) to \`${VALIDATED_EMAIL}\`. [View workflow run](${RUN_URL})"
+          elif [[ "${PARSE_OUTCOME}" != "success" ]]; then
+            body="Could not parse \`/send-test-emails\` command. Usage: \`/send-test-emails <email> [all|morning|last_year|samples]\`. [View workflow run](${RUN_URL})"
+          else
+            body="Failed to send test emails (\`${VALIDATED_WHICH}\`) to \`${VALIDATED_EMAIL}\`. [View workflow run](${RUN_URL})"
+          fi
+          gh api -X POST "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" -f body="${body}" || true
