@@ -60,8 +60,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_EMAIL: ${{ inputs.email }}
           INPUT_WHICH: ${{ inputs.which }}
-          INPUT_FORCE: ${{ inputs.force && '1' || '0' }}
-          INPUT_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
@@ -79,11 +79,12 @@ jobs:
           else
             raw_email="${INPUT_EMAIL}"
             which_val="${INPUT_WHICH:-all}"
-            force_val="${INPUT_FORCE}"
-            dry_run_val="${INPUT_DRY_RUN}"
+            # Compare against literal "true" in bash so string "false" can never be treated as truthy.
+            [[ "${INPUT_FORCE}" == "true" ]] && force_val="1" || force_val="0"
+            [[ "${INPUT_DRY_RUN}" == "true" ]] && dry_run_val="1" || dry_run_val="0"
           fi
 
-          trimmed="$(printf '%s' "${raw_email:-}" | tr -d '\r\n' | xargs)"
+          trimmed="$(printf '%s' "${raw_email:-}" | tr -d '\r\n' | xargs | tr '[:upper:]' '[:lower:]')"
           if [[ -z "${trimmed}" || "${trimmed}" == *,* || "${trimmed}" == *";"* || "${trimmed}" == *"["* || "${trimmed}" == *"]"* || ! "${trimmed}" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
             echo "Invalid single recipient email address." >&2
             exit 1
@@ -97,6 +98,7 @@ jobs:
               ;;
           esac
 
+          echo "Parsed recipient=${trimmed}, which=${which_val}, FORCE=${force_val}, DRY_RUN=${dry_run_val}"
           {
             echo "VALIDATED_EMAIL=${trimmed}"
             echo "VALIDATED_WHICH=${which_val}"
@@ -134,22 +136,23 @@ jobs:
           run_task() {
             local label="$1"
             local task="$2"
-            echo "=== Running ${label} (${task}) ==="
+            local out_file
+            out_file="$(mktemp)"
+            echo "=== Running ${label} (${task}) [FORCE=${FORCE_FLAG}, DRY_RUN=${DRY_RUN_FLAG}] ==="
+
+            set +e
             gcloud run jobs execute "${JOB_NAME}" \
               --project="${PROJECT_ID}" \
               --region="${REGION}" \
               --wait \
               --update-env-vars="FORCE=${FORCE_FLAG},DRY_RUN=${DRY_RUN_FLAG}" \
-              --args="exec,rails,${task}"
+              --args="exec,rails,${task}" 2>&1 | tee "${out_file}"
+            local status="${PIPESTATUS[0]}"
+            set -e
 
-            # Print recent container logs from the latest execution when readable.
-            exec_name="$(gcloud run jobs executions list \
-              --job="${JOB_NAME}" \
-              --project="${PROJECT_ID}" \
-              --region="${REGION}" \
-              --sort-by="~metadata.creationTimestamp" \
-              --limit=1 \
-              --format="value(metadata.name)")"
+            exec_name="$(grep -oE 'listygifty-migrate-prod-[a-z0-9]+' "${out_file}" | head -n 1 || true)"
+            rm -f "${out_file}"
+
             if [[ -n "${exec_name}" ]]; then
               echo "--- Logs for ${exec_name} ---"
               gcloud logging read \
@@ -157,8 +160,10 @@ jobs:
                 --project="${PROJECT_ID}" \
                 --limit=50 \
                 --order=asc \
-                --format="value(textPayload)" || true
+                --format="value(textPayload)" || echo "(Could not read Cloud Logging — grant roles/logging.viewer to github-actions@listygifty.iam.gserviceaccount.com to stream logs here.)"
             fi
+
+            return "${status}"
           }
 
           case "${VALIDATED_WHICH}" in

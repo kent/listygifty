@@ -147,7 +147,15 @@ gcloud run jobs execute listygifty-migrate-prod \
   --args='exec,rails,emails:send_samples[kent.fenwick@gmail.com]'
 ```
 
-The `Send test emails` workflow accepts `email` (single recipient), `which` (`all`, `morning`, `last_year`, or `samples`), and optional `force` and `dry_run` booleans.
+The `Send test emails` workflow accepts `email` (single recipient), `which` (`all`, `morning`, `last_year`, or `samples`), and optional `force` and `dry_run` booleans. It can also be triggered by commenting `/send-test-emails <email> [which]` on any PR or issue.
+
+To stream the Cloud Run job's stdout directly in the GitHub Actions log, grant `roles/logging.viewer` to the GitHub Actions service account once from an owner account:
+
+```bash
+gcloud projects add-iam-policy-binding listygifty \
+  --member="serviceAccount:github-actions@listygifty.iam.gserviceaccount.com" \
+  --role="roles/logging.viewer"
+```
 
 ## Android App Links
 
