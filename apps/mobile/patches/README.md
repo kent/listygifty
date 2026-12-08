@@ -20,3 +20,12 @@ native app is open crashes the development server with `eventsQueue is not
 iterable`. It preserves TypeScript detection, environment reloads, and file
 change callbacks. Remove it when upgrading to an Expo CLI that supports the
 new Metro watcher events.
+
+The Expo CLI extraction patch (`@expo+cli+54.0.28.patch`) moves the template
+and npm tarball extraction in `build/src/utils/npm.js` onto tar 8's `input`
+option. Expo 54 calls `tar.extract` as a pipeline stage, which tar 8 rejects
+with `extract needs input or file`, so `expo prebuild` (and EAS's Prebuild
+phase) fails whenever the `tar` override is 8.x. The override stays on tar 8
+because every tar 7 release is inside a set of high advisories that npm audit
+blocks. Remove this patch and the `tar` override together once Expo's CLI
+supports tar 8 natively.
