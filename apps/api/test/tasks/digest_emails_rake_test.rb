@@ -69,6 +69,29 @@ class DigestEmailsRakeTest < ActiveSupport::TestCase
     assert_includes err, "Sent 0 morning ideas digest emails to case-test@example.com: already sent today"
   end
 
+  test "emails:send_morning_ideas_digest explains when daily_status_email is active and allows FORCE=1 to override" do
+    user = User.create!(email: "daily-status-user@example.com", clerk_user_id: "daily_status_rake", first_name: "Kent")
+    workspace = user.ensure_personal_workspace!
+    christmas = workspace.holidays.create!(name: "Christmas 2026", date: Date.new(2026, 12, 25))
+    christmas.holiday_users.create!(user: user, role: "owner", daily_status_email: true)
+    dad = workspace.people.create!(name: "Dad", user: user)
+    christmas.gifts.create!(name: "Skillet", gift_status: gift_statuses(:idea), recipients: [ dad ])
+
+    ENV["DRY_RUN"] = nil
+    ENV["FORCE"] = nil
+    _out, err = capture_io do
+      assert_raises(SystemExit) { @rake["emails:send_morning_ideas_digest"].invoke("daily-status-user@example.com") }
+    end
+    assert_includes err, "per-list daily status email is already active"
+    assert_empty ActionMailer::Base.deliveries
+
+    ENV["FORCE"] = "1"
+    @rake["emails:send_morning_ideas_digest"].reenable
+    output = capture_io { @rake["emails:send_morning_ideas_digest"].invoke("daily-status-user@example.com") }.first
+    assert_equal 1, ActionMailer::Base.deliveries.size
+    assert_includes output, "Sent 1 morning ideas digest email to daily-status-user@example.com"
+  end
+
   test "emails:send_last_year_recipients matches email case-insensitively and exits non-zero when 0 emails are sent" do
     user = User.create!(email: "case-ly@example.com", clerk_user_id: "case_test_ly", first_name: "Kent")
     workspace = user.ensure_personal_workspace!
