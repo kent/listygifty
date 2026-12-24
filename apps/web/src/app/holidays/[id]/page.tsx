@@ -14,13 +14,13 @@ import { captureWebEvent } from "@/lib/analytics";
 import { downloadIcsEvent } from "@/lib/calendar-download";
 import { AppHeader } from "@/components/layout";
 import { GiftFilters } from "@/components/filters";
-import { GiftGrid, GiftListSummaryBar, HolidayReports, ImportGiftsDialog } from "@/components/gifts";
+import { GiftAdvancedView, GiftGrid, GiftListSummaryBar, HolidayReports, ImportGiftsDialog } from "@/components/gifts";
 import { GiftNotificationsDialog, ShareHolidayDialog } from "@/components/holidays";
 import { CursorOverlay } from "@/components/cursors";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ArrowLeft, Calendar, Gift as GiftIcon, BarChart3, Gauge, Users, Scale, Archive, RotateCcw, Share2, Download, Upload } from "lucide-react";
+import { ArrowLeft, Calendar, Gift as GiftIcon, BarChart3, Gauge, Users, Scale, Archive, RotateCcw, Share2, Download, Upload, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import type { Holiday, Gift, Person, GiftStatus, HolidayCollaborator, Address, ImportGiftsResult } from "@niftygifty/types";
 
@@ -444,19 +444,24 @@ export default function HolidayDetailPage() {
           </div>
         ) : (
           <Tabs key={linkedGiftId} defaultValue="gifts" className="w-full">
-            <div className="mb-6 flex items-center gap-2">
+            <div className="mb-6 flex flex-wrap items-center gap-2">
+              {/* Four tabs and Match only fit a phone without the tab icons. */}
               <TabsList className="flex-1 md:flex-none">
                 <TabsTrigger value="gifts" className="gap-1.5 md:gap-2 flex-1 md:flex-none">
-                  <GiftIcon className="h-4 w-4" />
+                  <GiftIcon className="hidden h-4 w-4 sm:block" />
                   <span>Gifts</span>
                 </TabsTrigger>
                 <TabsTrigger value="stats" className="gap-1.5 md:gap-2 flex-1 md:flex-none">
-                  <Gauge className="h-4 w-4" />
+                  <Gauge className="hidden h-4 w-4 sm:block" />
                   <span>Stats</span>
                 </TabsTrigger>
                 <TabsTrigger value="reports" className="gap-1.5 md:gap-2 flex-1 md:flex-none hidden md:inline-flex">
-                  <BarChart3 className="h-4 w-4" />
+                  <BarChart3 className="hidden h-4 w-4 sm:block" />
                   <span>Reports</span>
+                </TabsTrigger>
+                <TabsTrigger value="advanced" className="gap-1.5 md:gap-2 flex-1 md:flex-none">
+                  <SlidersHorizontal className="hidden h-4 w-4 sm:block" />
+                  <span>Advanced</span>
                 </TabsTrigger>
               </TabsList>
               {/* A link to another page, so it sits beside the tabs rather than among them. */}
@@ -516,6 +521,14 @@ export default function HolidayDetailPage() {
                 showAddresses={showAddresses}
                 onExportGifts={handleExportGifts}
                 onFulfillmentViewed={handleFulfillmentReportViewed}
+              />
+            </TabsContent>
+            <TabsContent value="advanced">
+              <GiftAdvancedView
+                gifts={gifts}
+                statuses={statuses}
+                holidayId={holidayId}
+                onGiftsChange={setGifts}
               />
             </TabsContent>
           </Tabs>
