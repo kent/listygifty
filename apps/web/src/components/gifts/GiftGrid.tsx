@@ -32,22 +32,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { SortableGiftRow } from "./SortableGiftRow";
 import { MobileGiftCard } from "./MobileGiftCard";
 import { UpgradePrompt } from "@/components/upgrade-prompt";
 import { useAuth } from "@/contexts/auth-context";
 import { giftsService } from "@/services";
+import { useGiftListMutations } from "@/hooks/use-gift-list-mutations";
 import { NewGiftDialog } from "./NewGiftDialog";
+import { DeleteGiftDialog } from "./DeleteGiftDialog";
 import { captureWebEvent } from "@/lib/analytics";
 import { toast } from "sonner";
 import {
@@ -59,14 +51,11 @@ import {
   type Person,
   type GiftStatus,
   type Holiday,
-  type CreateGiftRequest,
   type Address,
   type GiftPersonFilter,
 } from "@niftygifty/types";
 import { GiftPersonChips } from "./GiftPersonChips";
 
-type GiftUpdatePayload = Partial<CreateGiftRequest["gift"]>;
-type GiftUpdateOptions = { source?: string };
 type LocalGift = Gift & { _isNew?: boolean; _isSaving?: boolean };
 
 interface GiftGridProps {
@@ -108,9 +97,8 @@ export function GiftGrid({
   onPersonFilterChange,
 }: GiftGridProps) {
   const [localState, setLocalState] = useState<Record<number, { _isNew?: boolean; _isSaving?: boolean }>>({});
-  const [isPending, startTransition] = useTransition();
+  const [isSavingPeople, startTransition] = useTransition();
   const [newGiftPosition, setNewGiftPosition] = useState<number | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [pendingDeleteGift, setPendingDeleteGift] = useState<Gift | null>(null);
   const [isBulkUpdatingStatus, setIsBulkUpdatingStatus] = useState(false);
   const { canCreateGift, giftsRemaining, isPremium, refreshBillingStatus } = useAuth();
@@ -138,11 +126,19 @@ export function GiftGrid({
     [defaultHolidayId, holidays]
   );
 
-  const refreshGiftList = useCallback(async () => {
-    const holidayId = getActiveHolidayId();
-    const refreshed = await giftsService.getAll(holidayId ? { holidayId } : undefined);
-    return holidayId ? refreshed.filter((gift) => gift.holiday_id === holidayId) : refreshed;
-  }, [getActiveHolidayId]);
+  const {
+    updateGift,
+    deleteGift,
+    deletingId,
+    isPending: isSavingGift,
+    refreshGiftList,
+  } = useGiftListMutations({
+    gifts: allGifts,
+    statuses,
+    holidayId: getActiveHolidayId(),
+    onGiftsChange,
+  });
+  const isPending = isSavingPeople || isSavingGift;
 
   // Drag and drop sensors
   const sensors = useSensors(
@@ -185,49 +181,6 @@ export function GiftGrid({
   const handlePersonCreated = useCallback((newPerson: Person) => {
     onPeopleChange([...people, newPerson]);
   }, [people, onPeopleChange]);
-
-  const updateGift = useCallback(
-    async (id: number, updates: GiftUpdatePayload, options: GiftUpdateOptions = {}) => {
-      const currentGift = allGiftsRef.current.find((g) => g.id === id);
-      if (!currentGift) return;
-      const previousStatusId = currentGift.gift_status_id;
-      const nextStatusId = updates.gift_status_id;
-      const isStatusChange =
-        nextStatusId !== undefined && nextStatusId !== previousStatusId;
-
-      const optimisticGift: Gift = { ...currentGift };
-      if (updates.name !== undefined) optimisticGift.name = updates.name;
-      if (updates.gift_status_id !== undefined) {
-        optimisticGift.gift_status_id = updates.gift_status_id;
-        optimisticGift.gift_status = statuses.find((s) => s.id === updates.gift_status_id) || currentGift.gift_status;
-      }
-      if (updates.cost !== undefined) optimisticGift.cost = updates.cost?.toString() ?? null;
-      if (updates.location !== undefined) optimisticGift.location = updates.location?.trim() || null;
-
-      onGiftsChangeRef.current(allGiftsRef.current.map((g) => (g.id === id ? optimisticGift : g)));
-
-      startTransition(async () => {
-        try {
-          const updated = await giftsService.update(id, updates);
-          setLocalMeta(id, { _isNew: false });
-          onGiftsChangeRef.current(allGiftsRef.current.map((g) => (g.id === id ? updated : g)));
-          if (isStatusChange) {
-            captureWebEvent("gift_status_changed", {
-              from_status_id: previousStatusId,
-              gift_id: updated.id,
-              holiday_id: updated.holiday_id,
-              source: options.source || "gift_grid",
-              to_status_id: updated.gift_status_id,
-            });
-          }
-        } catch {
-          const refreshed = await refreshGiftList();
-          onGiftsChangeRef.current(refreshed);
-        }
-      });
-    },
-    [statuses, refreshGiftList]
-  );
 
   const updateVisibleStatuses = useCallback(
     async (statusId: number) => {
@@ -393,36 +346,9 @@ export function GiftGrid({
     await addGift(insertPosition);
   }, [addGift]);
 
-  const deleteGift = useCallback(async (id: number) => {
-    setDeletingId(id);
-    onGiftsChangeRef.current(allGiftsRef.current.filter((g) => g.id !== id));
-
-    startTransition(async () => {
-      try {
-        await giftsService.delete(id);
-        setLocalMeta(id, null);
-        toast.success("Gift deleted");
-        // Refresh billing status after deletion
-        await refreshBillingStatus();
-      } catch {
-        const refreshed = await refreshGiftList();
-        onGiftsChangeRef.current(refreshed);
-      } finally {
-        setDeletingId(null);
-      }
-    });
-  }, [refreshBillingStatus, refreshGiftList]);
-
   const requestDeleteGift = useCallback((gift: Gift) => {
     setPendingDeleteGift(gift);
   }, []);
-
-  const confirmDeleteGift = useCallback(async () => {
-    if (!pendingDeleteGift) return;
-    const deleteId = pendingDeleteGift.id;
-    setPendingDeleteGift(null);
-    await deleteGift(deleteId);
-  }, [pendingDeleteGift, deleteGift]);
 
   const handleDragEnd = useCallback(async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -649,32 +575,14 @@ export function GiftGrid({
         onPersonCreated={handlePersonCreated}
       />
 
-      <AlertDialog
-        open={pendingDeleteGift !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDeleteGift(null);
+      <DeleteGiftDialog
+        gift={pendingDeleteGift}
+        onCancel={() => setPendingDeleteGift(null)}
+        onConfirm={(gift) => {
+          setPendingDeleteGift(null);
+          deleteGift(gift.id);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete gift?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingDeleteGift?.name
-                ? `This will permanently remove "${pendingDeleteGift.name}" from this gift list.`
-                : "This will permanently remove this gift from the list."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDeleteGift}
-              className="bg-red-600 hover:bg-red-700 focus-visible:ring-red-500"
-            >
-              Delete Gift
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </div>
   );
 }
