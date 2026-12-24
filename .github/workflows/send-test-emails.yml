@@ -1,0 +1,255 @@
+name: Send test emails
+
+on:
+  issue_comment:
+    types:
+      - created
+  workflow_dispatch:
+    inputs:
+      email:
+        description: 'Single recipient email address'
+        required: true
+        type: string
+      which:
+        description: 'Which email task(s) to run'
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - morning
+          - last_year
+          - samples
+      force:
+        description: 'Bypass same-day / per-season dedupe, opt-out, and daily-status-skip checks (morning & last_year)'
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: 'Preview what would be sent without delivering emails'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  send-test-emails:
+    # Copy the same commenter allowlist as Mobile Release's /testflight trigger:
+    # repo owners/members/collaborators plus cursor[bot].
+    if: >-
+      github.event_name != 'issue_comment' ||
+      (startsWith(github.event.comment.body, '/send-test-emails ') &&
+       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+        github.event.comment.user.login == 'cursor[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+
+    steps:
+      - name: Require main branch for manual dispatch
+        if: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != 'main' }}
+        run: |
+          echo "Production test email sends must run from main." >&2
+          exit 1
+
+      - name: Parse and validate inputs
+        id: parse
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_EMAIL: ${{ inputs.email }}
+          INPUT_WHICH: ${{ inputs.which }}
+          INPUT_FORCE: ${{ inputs.force }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${EVENT_NAME}" == "issue_comment" ]]; then
+            first_line="$(printf '%s\n' "${COMMENT_BODY}" | head -n 1 | tr -d '\r')"
+            read -r cmd raw_email tok2 tok3 extra <<< "${first_line}" || true
+            if [[ "${cmd:-}" != "/send-test-emails" || -n "${extra:-}" ]]; then
+              echo "Expected: /send-test-emails <email> [all|morning|last_year|samples] [force|dry_run]" >&2
+              exit 1
+            fi
+            which_val="all"
+            force_val="0"
+            dry_run_val="0"
+            if [[ -n "${tok2:-}" ]]; then
+              case "${tok2}" in
+                force) force_val="1" ;;
+                dry_run) dry_run_val="1" ;;
+                *) which_val="${tok2}" ;;
+              esac
+            fi
+            if [[ -n "${tok3:-}" ]]; then
+              case "${tok3}" in
+                force) force_val="1" ;;
+                dry_run) dry_run_val="1" ;;
+                *)
+                  echo "Unknown flag '${tok3}'. Expected: force or dry_run." >&2
+                  exit 1
+                  ;;
+              esac
+            fi
+          else
+            raw_email="${INPUT_EMAIL}"
+            which_val="${INPUT_WHICH:-all}"
+            # Compare against literal "true" in bash so string "false" can never be treated as truthy.
+            [[ "${INPUT_FORCE}" == "true" ]] && force_val="1" || force_val="0"
+            [[ "${INPUT_DRY_RUN}" == "true" ]] && dry_run_val="1" || dry_run_val="0"
+          fi
+
+          trimmed="$(printf '%s' "${raw_email:-}" | tr -d '\r\n' | xargs | tr '[:upper:]' '[:lower:]')"
+          if [[ -z "${trimmed}" || "${trimmed}" == *,* || "${trimmed}" == *";"* || "${trimmed}" == *"["* || "${trimmed}" == *"]"* || ! "${trimmed}" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+            echo "Invalid single recipient email address." >&2
+            exit 1
+          fi
+
+          case "${which_val}" in
+            all|morning|last_year|samples) ;;
+            *)
+              echo "Invalid selection '${which_val}'. Must be one of: all, morning, last_year, samples." >&2
+              exit 1
+              ;;
+          esac
+
+          echo "Parsed recipient=${trimmed}, which=${which_val}, FORCE=${force_val}, DRY_RUN=${dry_run_val}"
+          {
+            echo "VALIDATED_EMAIL=${trimmed}"
+            echo "VALIDATED_WHICH=${which_val}"
+            echo "FORCE_FLAG=${force_val}"
+            echo "DRY_RUN_FLAG=${dry_run_val}"
+          } >> "${GITHUB_ENV}"
+
+      - name: React to trigger comment
+        if: ${{ github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/${GH_REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket || true
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Execute Cloud Run email task(s)
+        id: execute
+        env:
+          PROJECT_ID: listygifty
+          REGION: us-central1
+          JOB_NAME: listygifty-migrate-prod
+          OUTPUT_BUCKET: listygifty-active-storage-production
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          SUMMARY_FILE="${RUNNER_TEMP}/task-summary.md"
+          : > "${SUMMARY_FILE}"
+          failures=0
+
+          run_task() {
+            local slug="$1"
+            local label="$2"
+            local task="$3"
+            local out_file
+            local output_obj="task-outputs/send-test-emails-${RUN_ID}-${slug}.txt"
+            local task_output=""
+            out_file="$(mktemp)"
+
+            echo "=== Running ${label} (${task}) [FORCE=${FORCE_FLAG}, DRY_RUN=${DRY_RUN_FLAG}] ==="
+
+            set +e
+            gcloud run jobs execute "${JOB_NAME}" \
+              --project="${PROJECT_ID}" \
+              --region="${REGION}" \
+              --wait \
+              --update-env-vars="FORCE=${FORCE_FLAG},DRY_RUN=${DRY_RUN_FLAG},TASK_OUTPUT_GCS_OBJECT=${output_obj}" \
+              --args="exec,rails,${task}" 2>&1 | tee "${out_file}"
+            local status="${PIPESTATUS[0]}"
+            set -e
+
+            exec_name="$(grep -oE 'listygifty-migrate-prod-[a-z0-9]+' "${out_file}" | head -n 1 || true)"
+            rm -f "${out_file}"
+
+            echo "--- Task output (${slug}) ---"
+            if task_output="$(gcloud storage cat "gs://${OUTPUT_BUCKET}/${output_obj}" 2>/dev/null)"; then
+              printf '%s\n' "${task_output}"
+              gcloud storage rm --quiet "gs://${OUTPUT_BUCKET}/${output_obj}" >/dev/null 2>&1 || true
+            else
+              echo "(No GCS task output found at gs://${OUTPUT_BUCKET}/${output_obj})"
+            fi
+
+            local single_line
+            single_line="$(printf '%s' "${task_output}" | tr '\n' ' ' | xargs || true)"
+            [[ -z "${single_line}" ]] && single_line="execution ${exec_name:-unknown} exited with status ${status}"
+
+            if [[ "${status}" -eq 0 ]]; then
+              echo "- **${label}**: OK — ${single_line}" >> "${SUMMARY_FILE}"
+            else
+              echo "- **${label}**: FAILED — ${single_line}" >> "${SUMMARY_FILE}"
+              failures=$((failures + 1))
+            fi
+          }
+
+          case "${VALIDATED_WHICH}" in
+            morning)
+              run_task "morning" "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
+              ;;
+            last_year)
+              run_task "last-year" "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
+              ;;
+            samples)
+              run_task "samples" "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
+              ;;
+            all)
+              run_task "morning" "morning ideas digest" "emails:send_morning_ideas_digest[${VALIDATED_EMAIL}]"
+              run_task "last-year" "last-year recipients" "emails:send_last_year_recipients[${VALIDATED_EMAIL}]"
+              run_task "samples" "rendered samples" "emails:send_samples[${VALIDATED_EMAIL}]"
+              ;;
+            *)
+              echo "Unknown selection: ${VALIDATED_WHICH}" >&2
+              exit 1
+              ;;
+          esac
+
+          echo ""
+          echo "=== Summary ==="
+          cat "${SUMMARY_FILE}"
+
+          if [[ "${failures}" -gt 0 ]]; then
+            echo "${failures} task(s) failed." >&2
+            exit 1
+          fi
+
+      - name: Comment result on issue or PR
+        if: ${{ always() && github.event_name == 'issue_comment' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EXEC_OUTCOME: ${{ steps.execute.outcome }}
+          PARSE_OUTCOME: ${{ steps.parse.outcome }}
+        run: |
+          summary=""
+          if [[ -s "${RUNNER_TEMP}/task-summary.md" ]]; then
+            summary="$(cat "${RUNNER_TEMP}/task-summary.md")"
+          fi
+
+          if [[ "${PARSE_OUTCOME}" != "success" ]]; then
+            body="Could not parse \`/send-test-emails\` command. Usage: \`/send-test-emails <email> [all|morning|last_year|samples] [force|dry_run]\`. [View workflow run](${RUN_URL})"
+          elif [[ "${EXEC_OUTCOME}" == "success" ]]; then
+            body="$(printf 'Sent test emails (`%s`, force=%s) to `%s`:\n\n%s\n\n[View workflow run](%s)' "${VALIDATED_WHICH}" "${FORCE_FLAG}" "${VALIDATED_EMAIL}" "${summary}" "${RUN_URL}")"
+          else
+            body="$(printf 'Test email run finished with failures (`%s`, force=%s) for `%s`:\n\n%s\n\n[View workflow run](%s)' "${VALIDATED_WHICH}" "${FORCE_FLAG}" "${VALIDATED_EMAIL}" "${summary}" "${RUN_URL}")"
+          fi
+          gh api -X POST "repos/${GH_REPO}/issues/${ISSUE_NUMBER}/comments" -f body="${body}" || true

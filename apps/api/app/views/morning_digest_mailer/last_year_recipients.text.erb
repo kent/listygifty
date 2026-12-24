@@ -1,0 +1,16 @@
+Listy Gifty — <%= @digest_date %>
+
+Bought for last year
+You bought gifts for <%= pluralize(@missing_people.size, "person") %> last year who <%= @missing_people.size == 1 ? "doesn't" : "don't" %> have any gifts or ideas on <%= @holiday.name %> yet.
+
+<%= @holiday.name %> (<%= countdown_line(@holiday, @comparison.days_until) %>)
+Compared with <%= @comparison.last_year_holidays.map(&:name).join(", ") %>
+<%= "-" * @holiday.name.length %>
+<% @missing_people.each do |entry| %>
+• <%= entry.person.name %> — Last year: <%= gift_names_preview(entry.last_year_gifts) %>
+<% end %>
+
+Open <%= @holiday.name %> to add people: <%= list_url(@holiday) %>
+
+---
+Sent once per holiday season. Unsubscribe or manage email preferences: <%= @unsubscribe_url %>

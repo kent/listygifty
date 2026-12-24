@@ -24,15 +24,26 @@ class NotificationPreferencesApiTest < ActionDispatch::IntegrationTest
 
   test "update modifies notification preferences" do
     # Set initial value to true
-    @preferences.update!(pending_gifts_reminder_enabled: true)
+    @preferences.update!(
+      pending_gifts_reminder_enabled: true,
+      morning_ideas_digest_enabled: true,
+      last_year_recipients_enabled: true
+    )
 
     patch notification_preferences_path,
       headers: @auth_headers,
-      params: { notification_preferences: { pending_gifts_reminder_enabled: false } },
+      params: {
+        pending_gifts_reminder_enabled: false,
+        morning_ideas_digest_enabled: false,
+        last_year_recipients_enabled: false
+      },
       as: :json
     assert_response :success
     # The value should change after update
     @preferences.reload
+    assert_equal false, @preferences.pending_gifts_reminder_enabled
+    assert_equal false, @preferences.morning_ideas_digest_enabled
+    assert_equal false, @preferences.last_year_recipients_enabled
   end
 
   test "email_history returns delivery history" do

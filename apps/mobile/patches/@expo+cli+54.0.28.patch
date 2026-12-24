@@ -1,0 +1,31 @@
+diff --git a/node_modules/@expo/cli/build/src/utils/npm.js b/node_modules/@expo/cli/build/src/utils/npm.js
+--- a/node_modules/@expo/cli/build/src/utils/npm.js
++++ b/node_modules/@expo/cli/build/src/utils/npm.js
+@@ -180,16 +180,20 @@
+     const { cwd, strip, name, fileList = [], filter } = props;
+     await (0, _dir.ensureDirectoryAsync)(cwd);
+     const hash = _crypto().default.createHash(props.checksumAlgorithm ?? 'md5');
+-    const transformStream = new (_stream()).PassThrough();
+-    transformStream.on('data', (chunk)=>{
+-        hash.update(chunk);
+-    });
+-    await pipeline(stream, transformStream, (0, _tar().extract)({
++    // tar 8 reads its input from the `input` option, not from a pipeline stage.
++    async function* hashChunks() {
++        for await (const chunk of stream) {
++            hash.update(chunk);
++            yield chunk;
++        }
++    }
++    await (0, _tar().extract)({
+         cwd,
+         filter,
+         onentry: (0, _createFileTransform.createEntryResolver)(name),
+-        strip: strip ?? 1
+-    }, fileList));
++        strip: strip ?? 1,
++        input: hashChunks()
++    }, fileList);
+     return hash.digest('hex');
+ }
+ 

@@ -31,9 +31,17 @@ class EmailPreferencesApiTest < ActionDispatch::IntegrationTest
 
   test "update modifies email preferences by token" do
     patch "/email_preferences/#{@token}",
-      params: { pending_gifts_reminder_enabled: false },
+      params: {
+        pending_gifts_reminder_enabled: false,
+        morning_ideas_digest_enabled: false,
+        last_year_recipients_enabled: false
+      },
       as: :json
     assert_response :success
+    prefs = json_response["preferences"]
+    assert_equal false, prefs["pending_gifts_reminder_enabled"]
+    assert_equal false, prefs["morning_ideas_digest_enabled"]
+    assert_equal false, prefs["last_year_recipients_enabled"]
   end
 
   test "update with invalid token returns 404" do

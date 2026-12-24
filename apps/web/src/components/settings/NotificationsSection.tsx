@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { notificationPreferencesService } from "@/services";
 import { Switch } from "@/components/ui/switch";
-import { Bell, Gift, TreePine, Calendar, Loader2, Mail, Clock } from "lucide-react";
+import { Bell, Gift, TreePine, Calendar, Loader2, Mail, Clock, Sunrise, History } from "lucide-react";
 import { toast } from "sonner";
 import type { NotificationPreferences, EmailDeliverySummary } from "@niftygifty/types";
 
@@ -15,6 +15,18 @@ interface NotificationToggle {
 }
 
 const NOTIFICATION_TOGGLES: NotificationToggle[] = [
+  {
+    id: "morning_ideas_digest_enabled",
+    title: "Morning Gift Ideas Digest",
+    description: "Daily 7 AM email listing people with gift ideas but nothing bought yet (within 45 days of a list's date)",
+    icon: Sunrise,
+  },
+  {
+    id: "last_year_recipients_enabled",
+    title: "Last Year's Recipients Check-In",
+    description: "Once-per-season reminder of people you bought for last year who aren't on this year's list yet",
+    icon: History,
+  },
   {
     id: "pending_gifts_reminder_enabled",
     title: "Pending Gifts Reminder",

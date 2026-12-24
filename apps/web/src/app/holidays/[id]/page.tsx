@@ -70,6 +70,8 @@ export default function HolidayDetailPage() {
   const searchParams = useSearchParams();
   const requestedGiftId = Number(searchParams.get("gift"));
   const linkedGiftId = Number.isSafeInteger(requestedGiftId) && requestedGiftId > 0 ? requestedGiftId : undefined;
+  const requestedPersonId = Number(searchParams.get("person"));
+  const linkedPersonId = Number.isSafeInteger(requestedPersonId) && requestedPersonId > 0 ? requestedPersonId : undefined;
 
   const [holiday, setHoliday] = useState<Holiday | null>(null);
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -108,6 +110,13 @@ export default function HolidayDetailPage() {
   useEffect(() => {
     if (linkedGiftId !== undefined) clearAllFilters();
   }, [linkedGiftId, clearAllFilters]);
+
+  useEffect(() => {
+    if (linkedPersonId !== undefined) {
+      clearFilters();
+      setPersonFilter(linkedPersonId);
+    }
+  }, [linkedPersonId, clearFilters, setPersonFilter]);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {

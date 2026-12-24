@@ -1,0 +1,18 @@
+Listy Gifty — <%= @digest_date %>
+
+Still need to buy for
+You have ideas saved for <%= pluralize(@total_people, "person") %> with nothing bought yet.
+
+<% @entries.each do |entry| %>
+<% holiday = entry.holiday %>
+<%= holiday.name %> (<%= countdown_line(holiday, entry.days_until) %>)
+<%= "-" * holiday.name.length %>
+<% entry.people.each do |person_entry| %>
+• <%= person_entry.person.name %> (<%= pluralize(person_entry.ideas.size, "idea") %>): <%= idea_preview(person_entry.ideas) %>
+  <%= person_list_url(holiday, person_entry.person) %>
+<% end %>
+Open list: <%= list_url(holiday) %>
+
+<% end %>
+---
+Unsubscribe or manage email preferences: <%= @unsubscribe_url %>
